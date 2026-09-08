@@ -5,7 +5,7 @@ from decimal import Decimal
 from django import forms
 from django.core.files.uploadedfile import UploadedFile
 
-from .models import Entry
+from .models import Entry, InboxItem
 
 
 class EntryForm(forms.ModelForm):
@@ -129,3 +129,40 @@ class EntryForm(forms.ModelForm):
         if received_value is not None:
             cleaned["received_value"] = received_value * multiplier
         return cleaned
+
+
+class InboxItemForm(forms.ModelForm):
+    """Edição manual das sugestões da Inbox (não cria lançamento)."""
+
+    class Meta:
+        model = InboxItem
+        fields = [
+            "description",
+            "recipient_name",
+            "amount",
+            "transaction_date",
+            "transaction_type",
+            "payment_method",
+            "category",
+            "cost_center",
+        ]
+        widgets = {
+            "description": forms.TextInput(attrs={"class": "form-control"}),
+            "recipient_name": forms.TextInput(attrs={"class": "form-control"}),
+            "amount": forms.NumberInput(attrs={"class": "form-control", "step": "0.01"}),
+            "transaction_date": forms.DateInput(
+                format="%Y-%m-%d",
+                attrs={"type": "date", "class": "form-control"},
+            ),
+            "transaction_type": forms.Select(attrs={"class": "form-select"}),
+            "payment_method": forms.Select(attrs={"class": "form-select"}),
+            "category": forms.Select(attrs={"class": "form-select"}),
+            "cost_center": forms.Select(attrs={"class": "form-select"}),
+        }
+        help_texts = {
+            "amount": "Valor absoluto; o tipo define se é despesa ou receita.",
+        }
+
+    def clean_amount(self) -> Decimal | None:
+        amount = self.cleaned_data.get("amount")
+        return abs(amount) if amount is not None else None

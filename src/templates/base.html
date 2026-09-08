@@ -30,6 +30,9 @@
             <div class="d-flex gap-2">
               <a class="btn btn-sm btn-outline-primary" href="{% url 'dashboard' %}">Dashboard</a>
               <a class="btn btn-sm btn-outline-primary" href="{% url 'entries:list' %}">Lançamentos</a>
+              <a class="btn btn-sm btn-outline-primary" href="{% url 'entries:inbox_list' %}">
+                Inbox{% if inbox_pending_count %} ({{ inbox_pending_count }}){% endif %}
+              </a>
               <a class="btn btn-sm btn-outline-primary" href="{% url 'tarefas:board' %}">Tarefas</a>
               <a class="btn btn-sm btn-outline-primary" href="{% url 'cartao:cartao_list' %}">Cartões</a>
               <a class="btn btn-sm btn-outline-primary" href="{% url 'cartao:fatura_list' %}">Faturas</a>

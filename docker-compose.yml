@@ -17,7 +17,7 @@ services:
       - .:/app
     expose:
       - "8000"
-    restart: always
+    restart: "no"
     healthcheck:
       test:
         - CMD
@@ -44,7 +44,7 @@ services:
       - ./media:/app/media:ro
     ports:
       - 8000:80
-    restart: always
+    restart: "no"
     depends_on:
       - web
 
@@ -63,7 +63,7 @@ services:
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
     volumes:
       - .:/app
-    restart: always
+    restart: "no"
     depends_on:
       db:
         condition: service_healthy
@@ -78,7 +78,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-financeiro}
     volumes:
       - ./pg_data:/var/lib/postgresql/data
-    restart: always
+    restart: "no"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s

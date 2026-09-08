@@ -30,13 +30,69 @@ TELEGRAM_BOT_TOKEN=seu_token_do_botfather
 TELEGRAM_ALLOWED_USER_IDS=123456789,987654321
 ```
 
-`TELEGRAM_ALLOWED_USER_IDS` é opcional. Quando vazio, qualquer usuário que descobrir o bot poderá conversar com ele.
+`TELEGRAM_ALLOWED_USER_IDS` é **obrigatório**: o bot é fail-safe e, quando a variável está
+vazia ou ausente, nenhum usuário é autorizado.
+
+Comandos do bot:
+
+- `/start` e `/novo` — cadastro conversacional de lançamento;
+- `/lista` — últimos 10 lançamentos;
+- `/inbox <texto>` (ou `/rascunho <texto>`) — cria um item da Inbox a partir de texto;
+- enviar **foto** ou **documento** (PDF/PNG/JPG/WEBP) diretamente cria um item da Inbox,
+  sem precisar de `/start` antes de cada comprovante.
 
 Para rodar localmente sem Docker:
 
 ```bash
 uv run python src/manage.py run_telegram_bot
 ```
+
+## Inbox
+
+A **Inbox** é a caixa de entrada de dados financeiros ainda não confirmados. Ela fica entre a
+captura da informação e o lançamento definitivo:
+
+```text
+Comprovante -> Telegram -> InboxItem -> análise OpenAI/Gemini -> Inbox Web -> revisão humana -> EntryForm -> Entry
+```
+
+- O comprovante é salvo primeiro (`MEDIA_ROOT/inbox/AAAA/MM/`) e o bot responde na hora
+  `📥 Comprovante recebido e salvo na Inbox.`; a IA roda depois, fora do caminho da resposta.
+- A IA **apenas sugere**: nunca cria lançamentos, categorias ou centros de custo. Se o provedor
+  falhar, o item continua pendente na Inbox (`ai_status = error`, `status = pending`).
+- O lançamento (`Entry`) só é criado quando você clica em **Importar lançamento** em `/entries/inbox/`,
+  usando o mesmo `EntryForm` da tela de lançamentos. A importação é transacional e idempotente.
+- O arquivo original nunca é apagado: ao importar, uma cópia vira o `comprovante` do lançamento.
+- Origens já previstas no modelo: `telegram`, `web`, `email`, `csv`, `api`, `other` (hoje só o
+  Telegram alimenta a Inbox; novas origens chamam `create_inbox_item(source=...)`).
+
+Telas: `/entries/inbox/` (lista com filtros Pendentes/Importados/Descartados/Com erro de IA) e
+`/entries/inbox/<id>/` (revisão com preview do comprovante, sugestões editáveis, aviso de possível
+duplicidade e formulário de importação).
+
+### Provedor de IA
+
+A análise da Inbox e a importação de faturas de cartão usam a mesma camada (`src/core/ai.py`):
+
+```bash
+AI_PROVIDER=gemini        # gemini | openai | anthropic (alias: claude)
+AI_MODEL=                 # vazio usa o padrão do provedor
+GEMINI_API_KEY=
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+```
+
+Padrões por provedor: `gemini-2.5-flash`, `gpt-4.1`, `claude-sonnet-5`. OpenAI usa Structured
+Outputs (JSON Schema); Gemini usa `response_mime_type=application/json` com schema; Anthropic
+recebe o schema no prompt. Os IDs de categoria/centro de custo enviados ao modelo são apenas os
+existentes no banco e são revalidados no backend.
+
+### Processamento assíncrono
+
+O projeto não usa Celery/Redis/RQ. A análise roda em uma thread (`src/entries/tasks.py`) logo após
+a resposta ao Telegram. Para depurar de forma síncrona, use `INBOX_TASKS_EAGER=true`. Quando houver
+volume que justifique, basta trocar a implementação de `run_background` por uma task de fila —
+nenhum handler ou view precisa mudar.
 
 ## Executando com Docker
 
@@ -51,8 +107,8 @@ O `docker-compose.yml` também sobe o serviço `telegram-bot`, usando as variáv
 ## Estrutura principal
 
 - `src/financeiro_project/` — configurações globais do Django, formulários compartilhados e URLs do projeto.
-- `src/core/` — app com modelos compartilhados entre domínios, começando por categorias.
-- `src/entries/` — app responsável pelos lançamentos (modelos, formulários, views, templates e fixtures).
+- `src/core/` — app com modelos compartilhados entre domínios (categorias) e a camada de IA (`core/ai.py`).
+- `src/entries/` — app responsável pelos lançamentos e pela Inbox (`services/inbox.py`, `services/inbox_ai.py`, `bot/inbox.py`, `views_inbox.py`).
 - `src/cartao/` — app responsável por cartões de crédito e gastos parcelados.
 - `src/templates/` — templates base, telas HTML e página de login.
 - `src/static/` — ativos estáticos (CSS, imagens).
@@ -62,6 +118,8 @@ O `docker-compose.yml` também sobe o serviço `telegram-bot`, usando as variáv
 - Valores positivos representam recebimentos; valores negativos, pagamentos.
 - Informe o mesmo sinal ao preencher o campo “Valor recebido/pago”.
 - Use `uv run ruff check src` para garantir estilo e imports.
+- Rode os testes com `uv run python src/manage.py test` (ou `docker compose exec web uv run python src/manage.py test`).
+- Aplique as migrações da Inbox com `uv run python src/manage.py migrate entries`.
 - Em ambiente Docker, aplique migrações com `docker compose exec web uv run python src/manage.py migrate`.
 
 ## Licença

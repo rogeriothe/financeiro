@@ -132,3 +132,196 @@ class Entry(models.Model):
         self.received_value = amount if amount is not None else self.original_value
         self.payment_date = date or timezone.now().date()
         self.save(update_fields=["received_value", "payment_date", "updated_at"])
+
+
+def inbox_attachment_path(instance: InboxItem, filename: str) -> str:
+    return f"inbox/{timezone.now():%Y/%m}/{filename}"
+
+
+class InboxItem(models.Model):
+    """Caixa de entrada genérica: dados capturados que ainda não viraram lançamento."""
+
+    class Source(models.TextChoices):
+        TELEGRAM = "telegram", "Telegram"
+        WEB = "web", "Upload web"
+        EMAIL = "email", "E-mail"
+        CSV = "csv", "CSV"
+        API = "api", "API"
+        OTHER = "other", "Outra origem"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendente"
+        IMPORTED = "imported", "Importado"
+        DISCARDED = "discarded", "Descartado"
+
+    class AIStatus(models.TextChoices):
+        NOT_PROCESSED = "not_processed", "Não processado"
+        PENDING = "pending", "Na fila"
+        PROCESSING = "processing", "Processando"
+        PROCESSED = "processed", "Processado"
+        ERROR = "error", "Erro"
+
+    class TransactionType(models.TextChoices):
+        EXPENSE = "expense", "Despesa"
+        INCOME = "income", "Receita"
+
+    source = models.CharField(
+        "Origem",
+        max_length=20,
+        choices=Source.choices,
+        default=Source.TELEGRAM,
+    )
+    status = models.CharField(
+        "Situação",
+        max_length=20,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    ai_status = models.CharField(
+        "Situação da IA",
+        max_length=20,
+        choices=AIStatus.choices,
+        default=AIStatus.NOT_PROCESSED,
+    )
+
+    external_id = models.CharField("ID externo", max_length=255, blank=True)
+    telegram_user_id = models.BigIntegerField("Usuário Telegram", null=True, blank=True)
+    telegram_chat_id = models.BigIntegerField("Chat Telegram", null=True, blank=True)
+    telegram_message_id = models.BigIntegerField(
+        "Mensagem Telegram",
+        null=True,
+        blank=True,
+    )
+
+    attachment = models.FileField(
+        "Comprovante original",
+        upload_to=inbox_attachment_path,
+        validators=[FileExtensionValidator(["pdf", "png", "jpg", "jpeg", "webp"])],
+        null=True,
+        blank=True,
+    )
+    original_filename = models.CharField("Arquivo original", max_length=255, blank=True)
+    mime_type = models.CharField("Tipo do arquivo", max_length=100, blank=True)
+    original_text = models.TextField("Texto recebido", blank=True)
+
+    description = models.CharField("Descrição", max_length=255, blank=True)
+    amount = models.DecimalField(
+        "Valor",
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Valor absoluto da transação; o tipo define o sinal no lançamento.",
+    )
+    transaction_date = models.DateField("Data da transação", null=True, blank=True)
+    transaction_type = models.CharField(
+        "Tipo",
+        max_length=10,
+        choices=TransactionType.choices,
+        blank=True,
+    )
+    payment_method = models.CharField(
+        "Forma de pagamento",
+        max_length=20,
+        choices=Entry.PaymentMethod.choices,
+        blank=True,
+    )
+    recipient_name = models.CharField("Destinatário", max_length=255, blank=True)
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.SET_NULL,
+        related_name="inbox_items",
+        verbose_name="Categoria",
+        null=True,
+        blank=True,
+    )
+    cost_center = models.ForeignKey(
+        CostCenter,
+        on_delete=models.SET_NULL,
+        related_name="inbox_items",
+        verbose_name="Centro de custo",
+        null=True,
+        blank=True,
+    )
+
+    ai_provider = models.CharField("Provedor de IA", max_length=50, blank=True)
+    ai_model = models.CharField("Modelo de IA", max_length=100, blank=True)
+    ai_confidence = models.DecimalField(
+        "Confiança da IA",
+        max_digits=4,
+        decimal_places=3,
+        null=True,
+        blank=True,
+    )
+    ai_raw_result = models.JSONField("Resposta da IA", null=True, blank=True)
+    ai_error = models.TextField("Erro da IA", blank=True)
+    ai_processed_at = models.DateTimeField("IA processada em", null=True, blank=True)
+
+    imported_entry = models.OneToOneField(
+        Entry,
+        on_delete=models.SET_NULL,
+        related_name="inbox_item",
+        verbose_name="Lançamento gerado",
+        null=True,
+        blank=True,
+    )
+
+    received_at = models.DateTimeField("Recebido em", default=timezone.now)
+    imported_at = models.DateTimeField("Importado em", null=True, blank=True)
+    manually_edited_at = models.DateTimeField(
+        "Editado manualmente em",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField("Criado em", auto_now_add=True)
+    updated_at = models.DateTimeField("Atualizado em", auto_now=True)
+
+    class Meta:
+        ordering = ["-received_at", "-created_at"]
+        verbose_name = "item da inbox"
+        verbose_name_plural = "itens da inbox"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["telegram_chat_id", "telegram_message_id"],
+                condition=models.Q(
+                    telegram_chat_id__isnull=False,
+                    telegram_message_id__isnull=False,
+                ),
+                name="uniq_inbox_telegram_message",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["status", "-received_at"], name="inbox_status_received_idx"),
+            models.Index(fields=["source"], name="inbox_source_idx"),
+            models.Index(fields=["ai_status"], name="inbox_ai_status_idx"),
+        ]
+
+    def __str__(self) -> str:  # pragma: no cover - human readable
+        label = self.description or self.original_filename or "sem descrição"
+        return f"Inbox #{self.pk} - {label}"
+
+    @property
+    def is_pending(self) -> bool:
+        return self.status == self.Status.PENDING
+
+    @property
+    def is_imported(self) -> bool:
+        return self.status == self.Status.IMPORTED or self.imported_entry_id is not None
+
+    @property
+    def is_manually_edited(self) -> bool:
+        return self.manually_edited_at is not None
+
+    @property
+    def attachment_is_image(self) -> bool:
+        if self.mime_type:
+            return self.mime_type.startswith("image/")
+        return bool(self.attachment) and not self.attachment.name.lower().endswith(".pdf")
+
+    @property
+    def signed_amount(self) -> Decimal | None:
+        """Valor com o sinal usado pelo Entry (negativo para despesas)."""
+        if self.amount is None:
+            return None
+        amount = abs(self.amount)
+        return -amount if self.transaction_type != self.TransactionType.INCOME else amount

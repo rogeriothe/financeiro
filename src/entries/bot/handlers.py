@@ -21,6 +21,7 @@ from telegram.ext import (
     filters,
 )
 
+from entries.bot.inbox import build_inbox_handlers
 from entries.forms import EntryForm
 from entries.models import Category, CostCenter, Entry
 
@@ -77,7 +78,15 @@ AUTHORIZED_IDS = _load_authorized_ids()
 
 
 def _is_authorized(user_id: int) -> bool:
-    return not AUTHORIZED_IDS or user_id in AUTHORIZED_IDS
+    """Fail-safe: sem TELEGRAM_ALLOWED_USER_IDS configurado, ninguém é autorizado."""
+    return bool(AUTHORIZED_IDS) and user_id in AUTHORIZED_IDS
+
+
+(
+    _receive_inbox_photo,
+    _receive_inbox_document,
+    _receive_inbox_text,
+) = build_inbox_handlers(_is_authorized)
 
 
 def _kind_keyboard() -> InlineKeyboardMarkup:
@@ -700,6 +709,12 @@ def build_application(bot_token: str) -> Application:
         allow_reentry=True,
     )
     application.add_handler(conversation)
+    # Handlers globais da Inbox: registrados depois da conversa para não roubar as
+    # respostas de /novo, e sem filtro de texto livre (apenas o comando /inbox).
+    application.add_handler(CommandHandler("inbox", _receive_inbox_text))
+    application.add_handler(CommandHandler("rascunho", _receive_inbox_text))
+    application.add_handler(MessageHandler(filters.PHOTO, _receive_inbox_photo))
+    application.add_handler(MessageHandler(filters.Document.ALL, _receive_inbox_document))
     return application
 
 

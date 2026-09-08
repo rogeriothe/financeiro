@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.contrib import admin
 
-from .models import CostCenter, Entry
+from .models import CostCenter, Entry, InboxItem
 
 
 @admin.register(CostCenter)
@@ -24,3 +24,33 @@ class EntryAdmin(admin.ModelAdmin):
     )
     list_filter = ("category", "cost_center", "payment_date")
     search_fields = ("description", "category__description", "cost_center__description")
+
+
+@admin.register(InboxItem)
+class InboxItemAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "source",
+        "status",
+        "ai_status",
+        "description",
+        "amount",
+        "transaction_date",
+        "created_at",
+        "imported_at",
+    )
+    list_filter = ("source", "status", "ai_status", "created_at")
+    search_fields = ("description", "recipient_name", "original_text", "original_filename")
+    date_hierarchy = "received_at"
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "imported_at",
+        "ai_processed_at",
+        "ai_raw_result",
+        "telegram_user_id",
+        "telegram_chat_id",
+        "telegram_message_id",
+    )
+    autocomplete_fields = ()
+    raw_id_fields = ("imported_entry",)

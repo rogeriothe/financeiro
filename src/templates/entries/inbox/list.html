@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}Inbox{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h4 class="mb-0">Inbox</h4>
+    <div class="btn-group btn-group-sm" role="group">
+      {% for value, label in filters %}
+        <a
+          class="btn btn-outline-primary{% if value == selected_filter %} active{% endif %}"
+          href="{% url 'entries:inbox_list' %}?filter={{ value }}"
+        >{{ label }}</a>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="card shadow-sm">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Recebido em</th>
+            <th>Origem</th>
+            <th>Comprovante</th>
+            <th>Descrição</th>
+            <th class="text-end">Valor</th>
+            <th>Data da transação</th>
+            <th>IA</th>
+            <th>Situação</th>
+            <th class="text-end">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+            <tr>
+              <td class="text-nowrap">{{ item.received_at|date:"d/m/Y H:i" }}</td>
+              <td>{{ item.get_source_display }}</td>
+              <td>
+                {% if item.attachment %}
+                  <a href="{{ item.attachment.url }}" target="_blank" rel="noopener">
+                    <i class="bi bi-paperclip"></i>
+                    {% if item.attachment_is_image %}imagem{% else %}arquivo{% endif %}
+                  </a>
+                {% else %}
+                  <span class="text-muted">texto</span>
+                {% endif %}
+              </td>
+              <td>
+                {{ item.description|default:item.recipient_name|default:"—" }}
+                {% if item.original_text %}
+                  <div class="small text-muted text-truncate" style="max-width: 22rem;">
+                    {{ item.original_text }}
+                  </div>
+                {% endif %}
+              </td>
+              <td class="text-end text-nowrap">
+                {% if item.amount %}R$ {{ item.amount|floatformat:2 }}{% else %}—{% endif %}
+              </td>
+              <td class="text-nowrap">
+                {{ item.transaction_date|date:"d/m/Y"|default:"—" }}
+              </td>
+              <td>
+                {% if item.ai_status == "processed" %}
+                  <span class="badge text-bg-success">Analisado</span>
+                {% elif item.ai_status == "error" %}
+                  <span class="badge text-bg-danger">Erro</span>
+                {% elif item.ai_status == "processing" %}
+                  <span class="badge text-bg-info">Processando</span>
+                {% else %}
+                  <span class="badge text-bg-secondary">Não analisado</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if item.status == "imported" %}
+                  <span class="badge text-bg-primary">Importado</span>
+                {% elif item.status == "discarded" %}
+                  <span class="badge text-bg-secondary">Descartado</span>
+                {% else %}
+                  <span class="badge text-bg-warning">Pendente</span>
+                {% endif %}
+              </td>
+              <td class="text-end text-nowrap">
+                <a class="btn btn-sm btn-outline-primary" href="{% url 'entries:inbox_detail' item.pk %}">
+                  Revisar
+                </a>
+                {% if not item.is_imported and item.status != "discarded" %}
+                  <form
+                    method="post"
+                    action="{% url 'entries:inbox_discard' item.pk %}"
+                    class="d-inline"
+                  >
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Descartar</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="9" class="text-center text-muted py-4">
+                Nenhum item nesta visão da Inbox.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endblock %}

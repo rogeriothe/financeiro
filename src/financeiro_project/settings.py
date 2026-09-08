@@ -56,6 +56,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "entries.context_processors.inbox_badge",
             ],
         },
     }
@@ -145,6 +146,9 @@ LOGGING = {
         "level": os.getenv("DJANGO_LOG_LEVEL", "INFO"),
     },
 }
+
+# Executa as tarefas da Inbox de forma síncrona (útil em testes e depuração).
+INBOX_TASKS_EAGER = os.getenv("INBOX_TASKS_EAGER", "false").lower() in {"1", "true", "yes"}
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_ALLOWED_USER_IDS = os.getenv("TELEGRAM_ALLOWED_USER_IDS", "")

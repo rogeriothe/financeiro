@@ -1,0 +1,146 @@
+{% extends "base.html" %}
+
+{% block title %}Revisar item da Inbox{% endblock %}
+
+{% block content %}
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h4 class="mb-0">Revisar item #{{ item.pk }}</h4>
+    <div class="d-flex gap-2">
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'entries:inbox_list' %}">Voltar</a>
+      {% if not item.is_imported %}
+        <form method="post" action="{% url 'entries:inbox_reprocess' item.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-primary">Reprocessar IA</button>
+        </form>
+        <form method="post" action="{% url 'entries:inbox_discard' item.pk %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-secondary">Descartar</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if item.is_imported %}
+    <div class="alert alert-primary">
+      Item já importado
+      {% if item.imported_entry %}
+        como o lançamento
+        <a href="{% url 'entries:edit' item.imported_entry.pk %}">{{ item.imported_entry.description }}</a>
+      {% endif %}
+      em {{ item.imported_at|date:"d/m/Y H:i" }}.
+    </div>
+  {% endif %}
+
+  {% if item.ai_status == "error" %}
+    <div class="alert alert-warning">
+      A análise automática falhou ({{ item.ai_error|truncatechars:180 }}).
+      O comprovante continua disponível para revisão manual.
+    </div>
+  {% endif %}
+
+  {% if similar_entries %}
+    <div class="alert alert-warning">
+      ⚠️ Existem lançamentos semelhantes:
+      <ul class="mb-0">
+        {% for entry in similar_entries %}
+          <li>
+            {{ entry.description }} — R$ {{ entry.original_value_abs|floatformat:2 }}
+            em {{ entry.due_date|date:"d/m/Y" }}
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <div class="row g-4 align-items-start">
+    <div class="col-lg-5">
+      <div class="card shadow-sm mb-3">
+        <div class="card-header"><h6 class="mb-0">Comprovante original</h6></div>
+        <div class="card-body">
+          {% if item.attachment %}
+            {% if item.attachment_is_image %}
+              <a href="{{ item.attachment.url }}" target="_blank" rel="noopener">
+                <img src="{{ item.attachment.url }}" alt="Comprovante" class="img-fluid rounded border" />
+              </a>
+            {% else %}
+              <embed
+                src="{{ item.attachment.url }}"
+                type="application/pdf"
+                class="w-100 border rounded"
+                style="height: 32rem;"
+              />
+              <a class="btn btn-sm btn-outline-primary mt-2" href="{{ item.attachment.url }}" target="_blank" rel="noopener">
+                Abrir arquivo
+              </a>
+            {% endif %}
+            <div class="small text-muted mt-2">
+              {{ item.original_filename|default:"arquivo" }} · {{ item.mime_type|default:"—" }}
+            </div>
+          {% else %}
+            <p class="text-muted mb-0">Item sem arquivo anexado.</p>
+          {% endif %}
+          {% if item.original_text %}
+            <hr />
+            <div class="small"><strong>Texto recebido:</strong> {{ item.original_text }}</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-header"><h6 class="mb-0">Sugestões da Inbox</h6></div>
+        <div class="card-body">
+          <form method="post" action="{% url 'entries:inbox_save_draft' item.pk %}">
+            {% csrf_token %}
+            {% for field in suggestion_form %}
+              <div class="mb-2">
+                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% for error in field.errors %}
+                  <div class="text-danger small">{{ error }}</div>
+                {% endfor %}
+              </div>
+            {% endfor %}
+            {% if not item.is_imported %}
+              <button type="submit" class="btn btn-outline-primary btn-sm">Salvar sugestões</button>
+            {% endif %}
+          </form>
+          <hr />
+          <dl class="row small mb-0">
+            <dt class="col-6">Origem</dt><dd class="col-6">{{ item.get_source_display }}</dd>
+            <dt class="col-6">Recebido em</dt><dd class="col-6">{{ item.received_at|date:"d/m/Y H:i" }}</dd>
+            <dt class="col-6">Status da IA</dt><dd class="col-6">{{ item.get_ai_status_display }}</dd>
+            <dt class="col-6">Provedor</dt><dd class="col-6">{{ item.ai_provider|default:"—" }}</dd>
+            <dt class="col-6">Modelo</dt><dd class="col-6">{{ item.ai_model|default:"—" }}</dd>
+            <dt class="col-6">Confiança</dt><dd class="col-6">{{ item.ai_confidence|default:"—" }}</dd>
+            <dt class="col-6">Editado manualmente</dt>
+            <dd class="col-6">{{ item.manually_edited_at|date:"d/m/Y H:i"|default:"não" }}</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="card shadow-sm">
+        <div class="card-header"><h6 class="mb-0">Importar lançamento</h6></div>
+        <div class="card-body">
+          {% if item.is_imported %}
+            <p class="text-muted mb-0">Este item já gerou um lançamento.</p>
+          {% else %}
+            <form
+              method="post"
+              action="{% url 'entries:inbox_import' item.pk %}"
+              enctype="multipart/form-data"
+            >
+              {% csrf_token %}
+              {% include "entries/partials/entry_form_fields.html" %}
+              <button type="submit" class="btn btn-primary mt-2">Importar lançamento</button>
+            </form>
+            <small class="text-muted d-block mt-2">
+              O comprovante da Inbox é anexado automaticamente ao lançamento.
+            </small>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}
