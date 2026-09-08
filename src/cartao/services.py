@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import os
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import Decimal
@@ -10,14 +10,14 @@ from typing import BinaryIO
 import fitz
 from django.db.models import QuerySet
 from django.utils import timezone
-from google import genai
-from google.genai import errors as genai_errors
-from google.genai import types
 
+from core.ai import AIAttachment, AIError, build_provider
 from core.models import Category
 from entries.models import CostCenter
 
 from .models import Cartao, Gasto
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_FALLBACK_LABEL = "-- definir depois --"
 
@@ -45,12 +45,19 @@ class InvoiceImportResult:
     created_ids: list[int]
 
 
-class GeminiInvoiceExtractor:
-    def __init__(self, api_key: str):
-        if not api_key:
-            raise InvoiceImportError("Configure a chave do Gemini para importar a fatura.")
-        self.client = genai.Client(api_key=api_key)
-        self.model_name = "gemini-2.5-flash"
+class InvoiceExtractor:
+    """Extrai lançamentos de uma fatura em PDF usando o provedor de IA configurado."""
+
+    def __init__(self, provider=None):
+        self.provider = provider or build_provider()
+
+    @property
+    def provider_label(self) -> str:
+        return self.provider.provider_label
+
+    @property
+    def model_name(self) -> str:
+        return self.provider.model_name
 
     def extract_transactions(
         self,
@@ -60,7 +67,32 @@ class GeminiInvoiceExtractor:
         cost_centers: list[str],
         current_year: int,
     ) -> list[ExtractedTransaction]:
-        prompt = f"""
+        prompt = self._build_prompt(
+            categories=categories,
+            cost_centers=cost_centers,
+            current_year=current_year,
+        )
+        attachment = AIAttachment(
+            data=pdf_bytes,
+            mime_type="application/pdf",
+            filename="fatura.pdf",
+        )
+        try:
+            payload = self.provider.generate_json(prompt=prompt, attachments=[attachment])
+        except AIError as exc:
+            raise InvoiceImportError(str(exc)) from exc
+        if isinstance(payload, dict):
+            payload = [payload]
+        return [self._normalize_item(item, current_year=current_year) for item in payload]
+
+    def _build_prompt(
+        self,
+        *,
+        categories: list[str],
+        cost_centers: list[str],
+        current_year: int,
+    ) -> str:
+        return f"""
 Analise esta fatura de cartão de crédito e extraia os lançamentos de compra em JSON.
 
 Regras:
@@ -82,23 +114,6 @@ Regras:
 - Se não localizar categoria ou centro de custo com segurança, retorne exatamente "{DEFAULT_FALLBACK_LABEL}".
 - Ignore totais, pagamentos, encargos globais e resumos; extraia somente as linhas de compra/transação.
 """
-        response = self.client.models.generate_content(
-            model=self.model_name,
-            contents=[
-                types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
-                types.Part.from_text(text=prompt),
-            ],
-        )
-        raw_text = (response.text or "").replace("```json", "").replace("```", "").strip()
-        if not raw_text:
-            raise InvoiceImportError("O Gemini não retornou conteúdo para a fatura.")
-        try:
-            payload = json.loads(raw_text)
-        except json.JSONDecodeError as exc:
-            raise InvoiceImportError("O Gemini retornou JSON inválido para a fatura.") from exc
-        if isinstance(payload, dict):
-            payload = [payload]
-        return [self._normalize_item(item, current_year=current_year) for item in payload]
 
     def _normalize_item(
         self,
@@ -108,7 +123,9 @@ Regras:
     ) -> ExtractedTransaction:
         raw_date = str(item.get("date", "")).strip()
         if not raw_date:
-            raise InvoiceImportError("Um lançamento retornado pelo Gemini veio sem data.")
+            raise InvoiceImportError(
+                f"Um lançamento retornado pelo {self.provider_label} veio sem data."
+            )
         parsed_date = date.fromisoformat(raw_date)
         if parsed_date.year < 1900:
             parsed_date = parsed_date.replace(year=current_year)
@@ -132,35 +149,33 @@ Regras:
         )
 
 
+def build_extractor() -> InvoiceExtractor:
+    """Mantido por compatibilidade: monta o extrator com o provedor configurado."""
+    return InvoiceExtractor()
+
+
 class InvoiceImportService:
-    def __init__(self, extractor: GeminiInvoiceExtractor | None = None):
-        api_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY", "")
-        self.extractor = extractor or GeminiInvoiceExtractor(api_key)
+    def __init__(self, extractor: InvoiceExtractor | None = None):
+        self.extractor = extractor or build_extractor()
 
     def import_pdf(self, *, cartao: Cartao, uploaded_file: BinaryIO, filename: str) -> InvoiceImportResult:
         pdf_bytes = self._prepare_pdf(uploaded_file)
-        try:
-            transactions = self.extractor.extract_transactions(
-                pdf_bytes=pdf_bytes,
-                categories=list(
-                    Category.objects.order_by("description").values_list(
-                        "description",
-                        flat=True,
-                    )
-                ),
-                cost_centers=list(
-                    CostCenter.objects.order_by("description").values_list(
-                        "description",
-                        flat=True,
-                    )
-                ),
-                current_year=timezone.localdate().year,
-            )
-        except genai_errors.ServerError as exc:
-            error_text = str(exc)
-            if "503" in error_text and "UNAVAILABLE" in error_text:
-                raise InvoiceImportError("API Gemini indisponivel, aguarde ...") from exc
-            raise
+        transactions = self.extractor.extract_transactions(
+            pdf_bytes=pdf_bytes,
+            categories=list(
+                Category.objects.order_by("description").values_list(
+                    "description",
+                    flat=True,
+                )
+            ),
+            cost_centers=list(
+                CostCenter.objects.order_by("description").values_list(
+                    "description",
+                    flat=True,
+                )
+            ),
+            current_year=timezone.localdate().year,
+        )
         fallback_category = self._ensure_category(DEFAULT_FALLBACK_LABEL)
         fallback_cost_center = self._ensure_cost_center(DEFAULT_FALLBACK_LABEL)
         imported_count = 0
