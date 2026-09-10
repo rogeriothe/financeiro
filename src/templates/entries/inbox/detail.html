@@ -126,18 +126,86 @@
           {% if item.is_imported %}
             <p class="text-muted mb-0">Este item já gerou um lançamento.</p>
           {% else %}
-            <form
-              method="post"
-              action="{% url 'entries:inbox_import' item.pk %}"
-              enctype="multipart/form-data"
-            >
-              {% csrf_token %}
-              {% include "entries/partials/entry_form_fields.html" %}
-              <button type="submit" class="btn btn-primary mt-2">Importar lançamento</button>
-            </form>
-            <small class="text-muted d-block mt-2">
-              O comprovante da Inbox é anexado automaticamente ao lançamento.
-            </small>
+            <ul class="nav nav-tabs mb-3" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link{% if link_is_default %} active{% endif %}"
+                  data-bs-toggle="tab"
+                  data-bs-target="#tab-vincular"
+                  type="button"
+                  role="tab"
+                >
+                  Vincular a lançamento em aberto
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link{% if not link_is_default %} active{% endif %}"
+                  data-bs-toggle="tab"
+                  data-bs-target="#tab-novo"
+                  type="button"
+                  role="tab"
+                >
+                  Criar novo lançamento
+                </button>
+              </li>
+            </ul>
+
+            <div class="tab-content">
+              <div
+                class="tab-pane fade{% if link_is_default %} show active{% endif %}"
+                id="tab-vincular"
+                role="tabpanel"
+              >
+                {% if has_open_entries %}
+                  <form method="post" action="{% url 'entries:inbox_link' item.pk %}">
+                    {% csrf_token %}
+                    {% for field in link_form %}
+                      <div class="mb-2">
+                        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}
+                          <div class="form-text">{{ field.help_text }}</div>
+                        {% endif %}
+                        {% for error in field.errors %}
+                          <div class="text-danger small">{{ error }}</div>
+                        {% endfor %}
+                      </div>
+                    {% endfor %}
+                    {% for error in link_form.non_field_errors %}
+                      <div class="text-danger small">{{ error }}</div>
+                    {% endfor %}
+                    <button type="submit" class="btn btn-primary mt-2">Vincular e liquidar</button>
+                  </form>
+                  <small class="text-muted d-block mt-2">
+                    O lançamento escolhido é liquidado e recebe o comprovante da Inbox.
+                  </small>
+                {% else %}
+                  <p class="text-muted mb-0">
+                    Não há lançamentos em aberto disponíveis para vínculo.
+                  </p>
+                {% endif %}
+              </div>
+
+              <div
+                class="tab-pane fade{% if not link_is_default %} show active{% endif %}"
+                id="tab-novo"
+                role="tabpanel"
+              >
+                <form
+                  method="post"
+                  action="{% url 'entries:inbox_import' item.pk %}"
+                  enctype="multipart/form-data"
+                >
+                  {% csrf_token %}
+                  {% include "entries/partials/entry_form_fields.html" %}
+                  <button type="submit" class="btn btn-primary mt-2">Importar lançamento</button>
+                </form>
+                <small class="text-muted d-block mt-2">
+                  O comprovante da Inbox é anexado automaticamente ao lançamento.
+                </small>
+              </div>
+            </div>
           {% endif %}
         </div>
       </div>

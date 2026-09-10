@@ -14,11 +14,12 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from django import forms
 from django.core.files.base import ContentFile, File
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 
-from entries.forms import EntryForm
+from entries.forms import EntryForm, InboxLinkEntryForm
 from entries.models import Entry, InboxItem
 
 logger = logging.getLogger(__name__)
@@ -56,10 +57,14 @@ class InboxAlreadyImportedError(InboxError):
     """O item já gerou um lançamento."""
 
 
-class InboxValidationError(InboxError):
-    """Os dados enviados não passaram na validação do EntryForm."""
+class InboxEntryAlreadyLinkedError(InboxError):
+    """O lançamento escolhido já está vinculado a outro item da Inbox."""
 
-    def __init__(self, form: EntryForm):
+
+class InboxValidationError(InboxError):
+    """Os dados enviados não passaram na validação do formulário."""
+
+    def __init__(self, form: forms.Form):
         super().__init__("Corrija os erros antes de importar o lançamento.")
         self.form = form
 
@@ -362,3 +367,86 @@ def _most_common(values: Iterable[int | None]) -> int | None:
         return None
     best_id, best_count = max(counts.items(), key=lambda pair: pair[1])
     return best_id if best_count >= HISTORY_MIN_OCCURRENCES else None
+
+
+def open_entries_for_link() -> models.QuerySet[Entry]:
+    """Lançamentos em aberto ainda não vinculados a nenhum item da Inbox."""
+    return (
+        Entry.objects.open()
+        .filter(inbox_item__isnull=True)
+        .select_related("category", "cost_center")
+        .order_by("-due_date", "-created_at")
+    )
+
+
+def suggest_entry_for_item(item: InboxItem) -> Entry | None:
+    """Melhor candidato para vínculo: mesmo valor com sinal e vencimento próximo."""
+    signed = item.signed_amount
+    if signed is None:
+        return None
+    queryset = open_entries_for_link().filter(original_value=signed)
+    if item.transaction_date:
+        queryset = queryset.filter(
+            due_date__range=(
+                item.transaction_date - timedelta(days=SIMILAR_ENTRY_DAYS),
+                item.transaction_date + timedelta(days=SIMILAR_ENTRY_DAYS),
+            )
+        )
+    return queryset.first()
+
+
+def link_initial_from_item(item: InboxItem) -> dict[str, Any]:
+    """Dados iniciais do formulário de vínculo a partir das sugestões da Inbox."""
+    suggestion = suggest_entry_for_item(item)
+    initial: dict[str, Any] = {
+        "entry": suggestion.pk if suggestion else None,
+        "payment_date": item.transaction_date or timezone.localdate(),
+    }
+    if item.amount is not None:
+        initial["received_value"] = abs(item.amount)
+    elif suggestion is not None:
+        initial["received_value"] = abs(suggestion.original_value)
+    return initial
+
+
+def link_inbox_item_to_entry(item: InboxItem, *, form: InboxLinkEntryForm) -> Entry:
+    """Liquida um lançamento em aberto com os dados do item. Idempotente."""
+    with transaction.atomic():
+        locked = InboxItem.objects.select_for_update().get(pk=item.pk)
+        if locked.is_imported:
+            logger.warning("Inbox: tentativa de revincular item %s.", locked.pk)
+            raise InboxAlreadyImportedError(
+                "Este item da Inbox já gerou um lançamento."
+            )
+        if not form.is_valid():
+            raise InboxValidationError(form)
+
+        entry = Entry.objects.select_for_update().get(
+            pk=form.cleaned_data["entry"].pk
+        )
+        if InboxItem.objects.filter(imported_entry=entry).exists():
+            raise InboxEntryAlreadyLinkedError(
+                "Este lançamento já está vinculado a outro item da Inbox."
+            )
+
+        multiplier = -1 if entry.original_value < 0 else 1
+        entry.received_value = form.cleaned_data["received_value"] * multiplier
+        entry.payment_date = form.cleaned_data["payment_date"]
+        updated_fields = ["received_value", "payment_date", "updated_at"]
+        if not entry.comprovante and locked.attachment:
+            entry.comprovante = _copy_attachment(locked)
+            updated_fields.append("comprovante")
+        entry.save(update_fields=updated_fields)
+
+        locked.status = InboxItem.Status.IMPORTED
+        locked.imported_entry = entry
+        locked.imported_at = timezone.now()
+        locked.save(
+            update_fields=["status", "imported_entry", "imported_at", "updated_at"]
+        )
+
+    item.refresh_from_db()
+    logger.info(
+        "Inbox: item %s vinculado ao lançamento existente %s.", item.pk, entry.pk
+    )
+    return entry

@@ -166,3 +166,51 @@ class InboxItemForm(forms.ModelForm):
     def clean_amount(self) -> Decimal | None:
         amount = self.cleaned_data.get("amount")
         return abs(amount) if amount is not None else None
+
+
+class OpenEntryChoiceField(forms.ModelChoiceField):
+    """Select de lançamentos em aberto com rótulo legível (valor e vencimento)."""
+
+    def label_from_instance(self, obj: Entry) -> str:
+        return (
+            f"{obj.description} — R$ {abs(obj.original_value):.2f} "
+            f"· venc. {obj.due_date:%d/%m/%Y}"
+        )
+
+
+class InboxLinkEntryForm(forms.Form):
+    """Vincula o item da Inbox a um lançamento em aberto, liquidando-o."""
+
+    entry = OpenEntryChoiceField(
+        label="Lançamento em aberto",
+        queryset=Entry.objects.none(),
+        empty_label="Selecione um lançamento…",
+        widget=forms.Select(attrs={"class": "form-select"}),
+    )
+    payment_date = forms.DateField(
+        label="Data de pagamento",
+        widget=forms.DateInput(
+            format="%Y-%m-%d",
+            attrs={"type": "date", "class": "form-control"},
+        ),
+    )
+    received_value = forms.DecimalField(
+        label="Valor recebido/pago",
+        max_digits=12,
+        decimal_places=2,
+        widget=forms.NumberInput(
+            attrs={"class": "form-control", "step": "0.01", "min": "0.01"}
+        ),
+        help_text="Informe o valor sem sinal; o sinal segue o lançamento escolhido.",
+    )
+
+    def __init__(self, *args, queryset=None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        if queryset is not None:
+            self.fields["entry"].queryset = queryset
+
+    def clean_received_value(self) -> Decimal:
+        received = self.cleaned_data["received_value"]
+        if received == 0:
+            raise forms.ValidationError("O valor recebido/pago não pode ser zero.")
+        return abs(received)

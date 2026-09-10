@@ -1,4 +1,5 @@
-"""Telas web da Inbox: lista, revisão, importação, descarte e reprocessamento."""
+"""Telas web da Inbox: lista, revisão, importação (novo lançamento ou vínculo
+com um lançamento em aberto), descarte e reprocessamento."""
 
 from __future__ import annotations
 
@@ -11,16 +12,20 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from .forms import EntryForm, InboxItemForm
+from .forms import EntryForm, InboxItemForm, InboxLinkEntryForm
 from .models import InboxItem
 from .services.inbox import (
     InboxAlreadyImportedError,
+    InboxEntryAlreadyLinkedError,
     InboxValidationError,
     discard_inbox_item,
     entry_initial_from_item,
     find_similar_entries,
     import_inbox_item,
+    link_inbox_item_to_entry,
+    link_initial_from_item,
     mark_manually_edited,
+    open_entries_for_link,
 )
 from .services.inbox_ai import process_inbox_item
 
@@ -71,13 +76,25 @@ def _detail_context(
     *,
     form: EntryForm | None = None,
     suggestion_form: InboxItemForm | None = None,
+    link_form: InboxLinkEntryForm | None = None,
 ) -> dict[str, Any]:
     if form is None:
         form = EntryForm(initial=entry_initial_from_item(item))
+    open_entries = open_entries_for_link()
+    if link_form is None:
+        link_form = InboxLinkEntryForm(
+            queryset=open_entries,
+            initial=link_initial_from_item(item),
+        )
+    # A aba de vínculo abre por padrão quando há um candidato provável.
+    link_is_default = link_form.is_bound or bool(link_form.initial.get("entry"))
     return {
         "item": item,
         "form": form,
         "suggestion_form": suggestion_form or InboxItemForm(instance=item),
+        "link_form": link_form,
+        "has_open_entries": open_entries.exists(),
+        "link_is_default": link_is_default,
         "similar_entries": find_similar_entries(item),
     }
 
@@ -111,6 +128,33 @@ def inbox_import(request: HttpRequest, pk: int) -> HttpResponse:
     messages.success(
         request,
         f"Lançamento '{entry.description}' criado a partir da Inbox.",
+    )
+    return redirect("entries:inbox_list")
+
+
+@login_required
+@require_POST
+def inbox_link(request: HttpRequest, pk: int) -> HttpResponse:
+    """Vincula o item a um lançamento em aberto já existente, liquidando-o."""
+    item = get_object_or_404(_base_queryset(), pk=pk)
+    form = InboxLinkEntryForm(request.POST, queryset=open_entries_for_link())
+    try:
+        entry = link_inbox_item_to_entry(item, form=form)
+    except (InboxAlreadyImportedError, InboxEntryAlreadyLinkedError) as exc:
+        messages.warning(request, str(exc))
+        return redirect("entries:inbox_detail", pk=item.pk)
+    except InboxValidationError as exc:
+        messages.error(request, str(exc))
+        return render(
+            request,
+            "entries/inbox/detail.html",
+            _detail_context(item, link_form=exc.form),
+            status=400,
+        )
+
+    messages.success(
+        request,
+        f"Lançamento '{entry.description}' liquidado com o comprovante da Inbox.",
     )
     return redirect("entries:inbox_list")
 
