@@ -30,14 +30,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: uv sync --frozen
-
+      # Antes do uv sync: com a .venv presente, o scanner de segredos acusa
+      # exemplos da documentação dos SDKs. O uv.lock já cobre as dependências.
       - name: Scan libraries with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -49,6 +43,14 @@ jobs:
           ignore-unfixed: true
           format: "table"
           exit-code: "1"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --frozen
 
       - name: Lint, migrations and tests
         run: |
