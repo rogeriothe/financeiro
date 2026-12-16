@@ -78,6 +78,13 @@ body {
   flex-shrink: 0;
 }
 
+/* Proporção menor que a da imagem: o cover corta a margem branca do logo. */
+.login-logo {
+  display: block;
+  object-fit: cover;
+  margin: 0 auto 0.75rem;
+}
+
 .app-brand:hover {
   color: #0f172a;
 }

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}Entrar | Maneki-neko{% endblock %}
 
@@ -6,7 +7,14 @@
 <div class="row justify-content-center py-4 py-md-5">
   <div class="col-12 col-sm-9 col-md-6 col-lg-4">
     <div class="inv-surface p-4 p-md-4">
-      <div class="mb-4">
+      <div class="mb-4 text-center">
+        <img
+          src="{% static 'images/maneki_neko_logo.jpg' %}"
+          alt="Logo Maneki-neko"
+          class="login-logo"
+          width="192"
+          height="120"
+        />
         <h1 class="h4 fw-bold mb-1 agenda-month-title">Acessar sua conta</h1>
         <p class="small text-muted mb-0">Informe suas credenciais para continuar no Maneki-neko.</p>
       </div>
