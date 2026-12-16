@@ -1,145 +1,208 @@
-<div class="card-body p-0">
-  <div id="entries-table" class="table-responsive">
-    <table class="table table-striped align-middle mb-0">
-      <thead class="table-light">
-        <tr>
-          <th>
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.description %>">
-              Descrição<% if (sort_by === "description") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th style="width: 120px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.category %>">
-              Categoria<% if (sort_by === "category") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th style="width: 120px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.cost_center %>">
-              Centro de custo<% if (sort_by === "cost_center") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th style="width: 80px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.kind %>">
-              Tipo<% if (sort_by === "kind") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th class="text-end" style="width: 100px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.original_value %>">
-              Valor original<% if (sort_by === "original_value") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th class="text-end" style="width: 100px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.received_value %>">
-              Valor recebido<% if (sort_by === "received_value") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th style="width: 100px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.due_date %>">
-              Vencimento<% if (sort_by === "due_date") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th style="width: 100px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.payment_date %>">
-              Pagamento<% if (sort_by === "payment_date") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th style="width: 80px;">
-            <a class="link-dark text-decoration-none" href="?<%= sort_links.status %>">
-              Status<% if (sort_by === "status") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
-            </a>
-          </th>
-          <th style="width: 90px;"></th>
-        </tr>
-      </thead>
-      <tbody>
-        <% if (entries && entries.length > 0) { %>
-          <% for (const entry of entries) { %>
-            <tr id="entry-row-<%= entry.id %>">
-              <td class="fw-semibold"><%= entry.description %></td>
-              <td><%= entry.category.description %></td>
-              <td><%= entry.cost_center ? entry.cost_center.description : "—" %></td>
-              <td>
-                <span class="badge <%= entry.original_value >= 0 ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' %>" title="<%= entry.kind %>">
-                  <%- entry.original_value >= 0 ? "&#9650;" : "&#9660;" %>
-                </span>
-              </td>
-              <td class="text-end">
-                R$ <%= formatCurrency(entry.original_value) %>
-              </td>
-              <td class="text-end">
-                <% if (entry.received_value !== null) { %>
-                  R$ <%= formatCurrency(entry.received_value) %>
-                <% } else { %>
-                  <span class="text-muted">—</span>
+<div id="entries-table" class="table-responsive">
+  <table class="table table-hover align-middle mb-0 entries-table-balanced">
+    <thead>
+      <tr>
+        <th>
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.description %>">
+            Descrição<% if (sort_by === "description") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.category %>">
+            Categoria<% if (sort_by === "category") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.cost_center %>">
+            Centro de custo<% if (sort_by === "cost_center") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.kind %>">
+            Tipo<% if (sort_by === "kind") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th class="text-end">
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.original_value %>">
+            Valor original<% if (sort_by === "original_value") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th class="text-end">
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.received_value %>">
+            Realizado<% if (sort_by === "received_value") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.due_date %>">
+            Vencimento<% if (sort_by === "due_date") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.payment_date %>">
+            Pagamento<% if (sort_by === "payment_date") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="/entries/?<%= sort_links.status %>">
+            Status<% if (sort_by === "status") { %> <span class="ms-1"><%- sort_direction === "asc" ? "&uarr;" : "&darr;" %></span><% } %>
+          </a>
+        </th>
+        <th class="text-end">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% if (entries && entries.length > 0) { %>
+        <% for (const entry of entries) { %>
+          <tr id="entry-row-<%= entry.id %>" class="<%= entry.is_overdue ? 'entry-row-overdue' : '' %>">
+            <td>
+              <div class="fw-semibold text-dark"><%= entry.description %></div>
+              <div class="small text-muted d-flex align-items-center gap-2">
+                <span><%= entry.forma_pagamento %></span>
+                <% if (entry.fatura || entry.comprovante) { %>
+                  <span title="Possui anexo"><i class="bi bi-paperclip"></i></span>
                 <% } %>
-              </td>
-              <td><%= formatDateBR(entry.due_date) %></td>
-              <td>
-                <% if (entry.payment_date) { %>
-                  <%= formatDateBR(entry.payment_date) %>
-                <% } else { %>
-                  <span class="text-muted">—</span>
-                <% } %>
-              </td>
-              <td>
-                <span class="badge <%= entry.payment_date ? 'bg-primary-subtle text-primary' : 'bg-warning-subtle text-warning' %>">
-                  <%= entry.status %>
+              </div>
+            </td>
+            <td class="text-body-secondary"><%= entry.category.description %></td>
+            <td class="text-body-secondary">
+              <%= entry.cost_center ? entry.cost_center.description : "—" %>
+            </td>
+            <td>
+              <% if (entry.original_value >= 0) { %>
+                <span class="entry-kind-tag entry-kind-in">
+                  <i class="bi bi-arrow-up-right"></i>Receber
                 </span>
-              </td>
-              <td class="text-end">
-                <div class="d-flex justify-content-end gap-1">
-                  <a
-                    class="btn btn-outline-secondary btn-sm"
-                    href="/entries/<%= entry.id %>/edit/"
-                    title="Editar"
-                    aria-label="Editar"
+              <% } else { %>
+                <span class="entry-kind-tag entry-kind-out">
+                  <i class="bi bi-arrow-down-right"></i>Pagar
+                </span>
+              <% } %>
+            </td>
+            <td class="text-end tabular-nums fw-medium <%= entry.original_value >= 0 ? 'text-success' : 'text-dark' %>">
+              R$ <%= formatCurrency(Math.abs(entry.original_value)) %>
+            </td>
+            <td class="text-end tabular-nums">
+              <% if (entry.received_value !== null) { %>
+                <span class="fw-medium">R$ <%= formatCurrency(Math.abs(entry.received_value)) %></span>
+              <% } else { %>
+                <span class="text-muted">—</span>
+              <% } %>
+            </td>
+            <td class="tabular-nums <%= entry.is_overdue ? 'text-danger fw-semibold' : '' %>">
+              <%= formatDateBR(entry.due_date) %>
+            </td>
+            <td class="tabular-nums">
+              <% if (entry.payment_date) { %>
+                <%= formatDateBR(entry.payment_date) %>
+              <% } else { %>
+                <span class="text-muted">—</span>
+              <% } %>
+            </td>
+            <td>
+              <% if (entry.payment_date) { %>
+                <span class="entry-status-tag entry-status-paid">
+                  <i class="bi bi-check-circle-fill"></i>Liquidado
+                </span>
+              <% } else if (entry.is_overdue) { %>
+                <span class="entry-status-tag entry-status-overdue">
+                  <i class="bi bi-exclamation-triangle-fill"></i>Vencido
+                </span>
+              <% } else { %>
+                <span class="entry-status-tag entry-status-open">
+                  <i class="bi bi-clock"></i>Em aberto
+                </span>
+              <% } %>
+            </td>
+            <td class="text-end">
+              <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                <form method="post" action="/entries/<%= entry.id %>/toggle-paid/" class="d-inline">
+                  <input type="hidden" name="return_to" value="<%= current_entries_url %>" />
+                  <% if (entry.payment_date) { %>
+                    <button
+                      class="btn btn-outline-secondary btn-sm entry-action-btn"
+                      type="submit"
+                      title="Reabrir lançamento"
+                      aria-label="Reabrir lançamento"
+                    >
+                      <i class="bi bi-arrow-counterclockwise"></i>
+                    </button>
+                  <% } else { %>
+                    <button
+                      class="btn btn-outline-success btn-sm entry-action-btn"
+                      type="submit"
+                      title="Liquidar lançamento"
+                      aria-label="Liquidar lançamento"
+                    >
+                      <i class="bi bi-check2-circle"></i>
+                    </button>
+                  <% } %>
+                </form>
+                <a
+                  class="btn btn-outline-secondary btn-sm entry-action-btn"
+                  href="/entries/<%= entry.id %>/edit/<%= edit_query_suffix %>"
+                  title="Editar"
+                  aria-label="Editar"
+                >
+                  <i class="bi bi-pencil-square"></i>
+                </a>
+                <form method="post" action="/entries/<%= entry.id %>/clone/" class="d-inline">
+                  <button
+                    class="btn btn-outline-primary btn-sm entry-action-btn"
+                    type="submit"
+                    title="Clonar"
+                    aria-label="Clonar"
                   >
-                    <i class="bi bi-pencil-square"></i>
-                  </a>
-                  <form method="post" action="/entries/<%= entry.id %>/clone/" class="d-inline">
-                    <button
-                      class="btn btn-outline-primary btn-sm"
-                      type="submit"
-                      title="Clonar"
-                      aria-label="Clonar"
-                    >
-                      <i class="bi bi-files"></i>
-                    </button>
-                  </form>
-                  <form method="post" action="/entries/<%= entry.id %>/delete/" class="d-inline">
-                    <button
-                      class="btn btn-outline-danger btn-sm"
-                      type="submit"
-                      title="Excluir"
-                      aria-label="Excluir"
-                      onclick="return confirm('Deseja remover o lançamento?');"
-                    >
-                      <i class="bi bi-trash"></i>
-                    </button>
-                  </form>
-                </div>
-              </td>
-            </tr>
-          <% } %>
-        <% } else { %>
-          <tr>
-            <td colspan="10" class="text-center text-muted py-4">
-              Nenhum lançamento cadastrado.
+                    <i class="bi bi-files"></i>
+                  </button>
+                </form>
+                <form method="post" action="/entries/<%= entry.id %>/delete/" class="d-inline">
+                  <input type="hidden" name="return_to" value="<%= current_entries_url %>" />
+                  <button
+                    class="btn btn-outline-danger btn-sm entry-action-btn"
+                    type="submit"
+                    title="Excluir"
+                    aria-label="Excluir"
+                    onclick="return confirm('Deseja remover o lançamento?');"
+                  >
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </form>
+              </div>
             </td>
           </tr>
         <% } %>
-      </tbody>
-    </table>
-  </div>
+      <% } else { %>
+        <tr>
+          <td colspan="10" class="text-center py-5">
+            <div class="text-muted mb-2">
+              <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+              <% if (has_active_filters) { %>
+                Nenhum lançamento encontrado para os filtros aplicados.
+              <% } else { %>
+                Nenhum lançamento cadastrado ainda.
+              <% } %>
+            </div>
+            <% if (has_active_filters) { %>
+              <a href="/entries/" class="btn btn-outline-secondary btn-sm">Limpar filtros</a>
+            <% } %>
+          </td>
+        </tr>
+      <% } %>
+    </tbody>
+  </table>
 </div>
+
 <% if (page_obj && page_obj.numPages > 1) { %>
-  <div class="card-footer bg-body-tertiary">
+  <div class="px-3 py-2 border-top bg-light-subtle d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="small text-muted tabular-nums">
+      Página <%= page_obj.number %> de <%= page_obj.numPages %>
+    </div>
     <nav aria-label="Paginação de lançamentos">
-      <ul class="pagination justify-content-end mb-0">
+      <ul class="pagination pagination-sm justify-content-end mb-0">
         <li class="page-item<%= page_obj.number === 1 ? ' disabled' : '' %>">
           <a
             class="page-link"
-            href="<%= page_obj.number !== 1 ? '?' + pagination_links.first : '#' %>"
+            href="<%= page_obj.number !== 1 ? '/entries/?' + pagination_links.first : '#' %>"
             tabindex="<%= page_obj.number !== 1 ? '0' : '-1' %>"
             aria-label="Primeira página"
           >
@@ -149,7 +212,7 @@
         <li class="page-item<%= !page_obj.hasPrevious ? ' disabled' : '' %>">
           <a
             class="page-link"
-            href="<%= page_obj.hasPrevious ? '?' + pagination_links.previous : '#' %>"
+            href="<%= page_obj.hasPrevious ? '/entries/?' + pagination_links.previous : '#' %>"
             tabindex="<%= page_obj.hasPrevious ? '0' : '-1' %>"
             aria-label="Página anterior"
           >
@@ -158,13 +221,13 @@
         </li>
         <% for (const p of pagination_links.pages) { %>
           <li class="page-item<%= p.number === page_obj.number ? ' active' : '' %>">
-            <a class="page-link" href="?<%= p.link %>"><%= p.number %></a>
+            <a class="page-link tabular-nums" href="/entries/?<%= p.link %>"><%= p.number %></a>
           </li>
         <% } %>
         <li class="page-item<%= !page_obj.hasNext ? ' disabled' : '' %>">
           <a
             class="page-link"
-            href="<%= page_obj.hasNext ? '?' + pagination_links.next : '#' %>"
+            href="<%= page_obj.hasNext ? '/entries/?' + pagination_links.next : '#' %>"
             tabindex="<%= page_obj.hasNext ? '0' : '-1' %>"
             aria-label="Próxima página"
           >
@@ -174,7 +237,7 @@
         <li class="page-item<%= page_obj.number === page_obj.numPages ? ' disabled' : '' %>">
           <a
             class="page-link"
-            href="<%= page_obj.number !== page_obj.numPages ? '?' + pagination_links.last : '#' %>"
+            href="<%= page_obj.number !== page_obj.numPages ? '/entries/?' + pagination_links.last : '#' %>"
             tabindex="<%= page_obj.number !== page_obj.numPages ? '0' : '-1' %>"
             aria-label="Última página"
           >

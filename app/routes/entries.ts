@@ -1,7 +1,10 @@
 import { Request, Response, Router } from "express";
 import multer from "multer";
+import { AI_PROVIDERS, configStore } from "../configStore.js";
 import { buildQueryString, paginate, round2, todayISO } from "../helpers.js";
+import { analyzeInboxTextWithAI } from "../services/aiInvoice.js";
 import { EnrichedEntry, PAYMENT_METHODS, PaymentMethod, store } from "../store.js";
+import { taskRunner } from "../tasks.js";
 
 const upload = multer({ storage: multer.memoryStorage() });
 export const entriesRouter = Router();
@@ -175,6 +178,43 @@ function parseEntryForm(body: Record<string, unknown>): {
   };
 }
 
+const MONTH_NAMES_SHORT_PT = [
+  "Jan",
+  "Fev",
+  "Mar",
+  "Abr",
+  "Mai",
+  "Jun",
+  "Jul",
+  "Ago",
+  "Set",
+  "Out",
+  "Nov",
+  "Dez",
+];
+
+type StatusFilter = "all" | "open" | "overdue" | "paid";
+type KindFilter = "all" | "receber" | "pagar";
+
+function isEntryOverdue(entry: EnrichedEntry, today: string): boolean {
+  return !entry.payment_date && entry.due_date < today;
+}
+
+function formatMonthOptionLabel(ym: string): string {
+  const [yStr, mStr] = ym.split("-");
+  const mIdx = Number(mStr) - 1;
+  const label = MONTH_NAMES_SHORT_PT[mIdx] ?? mStr;
+  return `${label}/${yStr}`;
+}
+
+function safeReturnPath(raw: unknown, fallback: string): string {
+  const value = String(raw ?? "").trim();
+  if (value.startsWith("/") && !value.startsWith("//")) {
+    return value;
+  }
+  return fallback;
+}
+
 function computeTotals(entries: EnrichedEntry[]) {
   let receitas_previstas = 0;
   let receitas_realizadas = 0;
@@ -200,17 +240,24 @@ function computeTotals(entries: EnrichedEntry[]) {
   despesas_previstas = round2(despesas_previstas);
   despesas_realizadas = round2(despesas_realizadas);
 
+  const receitas_pct =
+    receitas_previstas > 0 ? Math.min(100, Math.round((receitas_realizadas / receitas_previstas) * 100)) : 0;
+  const despesas_pct =
+    despesas_previstas > 0 ? Math.min(100, Math.round((despesas_realizadas / despesas_previstas) * 100)) : 0;
+
   return {
     receitas_previstas,
     receitas_realizadas,
+    receitas_pct,
     despesas_previstas,
     despesas_realizadas,
+    despesas_pct,
     resultado_previsto: round2(receitas_previstas - despesas_previstas),
     resultado_realizado: round2(receitas_realizadas - despesas_realizadas),
   };
 }
 
-function sortEntries(entries: EnrichedEntry[], sortBy: string, sortDir: string): EnrichedEntry[] {
+function sortEntries(entries: EnrichedEntry[], sortBy: string, sortDir: string, today: string): EnrichedEntry[] {
   const desc = sortDir === "desc";
   const dirMult = desc ? -1 : 1;
 
@@ -219,6 +266,12 @@ function sortEntries(entries: EnrichedEntry[], sortBy: string, sortDir: string):
     if (a === null) return 1; // nulls last
     if (b === null) return -1;
     return cmp(a, b) * dirMult;
+  };
+
+  const statusRank = (e: EnrichedEntry): number => {
+    if (isEntryOverdue(e, today)) return 0;
+    if (!e.payment_date) return 1;
+    return 2;
   };
 
   return [...entries].sort((a, b) => {
@@ -253,7 +306,7 @@ function sortEntries(entries: EnrichedEntry[], sortBy: string, sortDir: string):
         diff = compareNullable(a.payment_date, b.payment_date, (x, y) => x.localeCompare(y));
         break;
       case "status":
-        diff = ((a.payment_date ? 1 : 0) - (b.payment_date ? 1 : 0)) * dirMult;
+        diff = (statusRank(a) - statusRank(b)) * dirMult;
         break;
       default:
         diff = 0;
@@ -270,6 +323,7 @@ function buildEntriesPageContext(
     formErrors?: FormErrors;
     editingEntry?: EnrichedEntry | null;
     formVisible?: boolean;
+    returnTo?: string;
   }
 ) {
   const editingEntry = opts?.editingEntry ?? null;
@@ -280,16 +334,40 @@ function buildEntriesPageContext(
 
   const searchQuery = String(req.query.q ?? "").trim();
   const selectedCostCenter = String(req.query.cost_center ?? "").trim();
+  const rawStatus = String(req.query.status ?? "all").trim();
+  const selectedStatus: StatusFilter =
+    rawStatus === "open" || rawStatus === "overdue" || rawStatus === "paid" ? rawStatus : "all";
+  const rawKind = String(req.query.kind ?? "all").trim();
+  const selectedKind: KindFilter = rawKind === "receber" || rawKind === "pagar" ? rawKind : "all";
+  const rawMonth = String(req.query.month ?? "").trim();
+  const selectedMonth = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : "";
+
   const rawSort = String(req.query.sort ?? DEFAULT_SORT_BY);
   const sortBy = SORTABLE_COLUMNS.has(rawSort) ? rawSort : DEFAULT_SORT_BY;
   const rawDir = String(req.query.dir ?? DEFAULT_SORT_DIRECTION);
   const sortDirection = rawDir === "asc" || rawDir === "desc" ? rawDir : DEFAULT_SORT_DIRECTION;
   const rawPage = Number(req.query.page ?? 1);
 
-  let filtered = store.getAllEntries();
+  const today = todayISO();
+  const allEntries = store.getAllEntries();
+
+  // Available months (YYYY-MM) sorted descending, always including current month and selected month
+  const monthSet = new Set<string>([today.slice(0, 7)]);
+  if (selectedMonth) monthSet.add(selectedMonth);
+  for (const e of allEntries) {
+    if (e.due_date && e.due_date.length >= 7) {
+      monthSet.add(e.due_date.slice(0, 7));
+    }
+  }
+  const availableMonths = Array.from(monthSet)
+    .sort((a, b) => b.localeCompare(a))
+    .map((value) => ({ value, label: formatMonthOptionLabel(value) }));
+
+  // Base filters (everything except status)
+  let baseFiltered = allEntries;
   if (searchQuery) {
     const q = searchQuery.toLowerCase();
-    filtered = filtered.filter(
+    baseFiltered = baseFiltered.filter(
       (e) =>
         e.description.toLowerCase().includes(q) ||
         e.category.description.toLowerCase().includes(q) ||
@@ -299,19 +377,98 @@ function buildEntriesPageContext(
   if (selectedCostCenter) {
     const ccId = Number(selectedCostCenter);
     if (Number.isInteger(ccId)) {
-      filtered = filtered.filter((e) => e.cost_center_id === ccId);
+      baseFiltered = baseFiltered.filter((e) => e.cost_center_id === ccId);
     }
   }
+  if (selectedKind === "receber") {
+    baseFiltered = baseFiltered.filter((e) => e.original_value >= 0);
+  } else if (selectedKind === "pagar") {
+    baseFiltered = baseFiltered.filter((e) => e.original_value < 0);
+  }
+  if (selectedMonth) {
+    baseFiltered = baseFiltered.filter((e) => e.due_date.startsWith(selectedMonth));
+  }
 
-  const sorted = sortEntries(filtered, sortBy, sortDirection);
+  // Counts on baseFiltered before status filter
+  const statusCounts = {
+    all: baseFiltered.length,
+    open: baseFiltered.filter((e) => !e.payment_date).length,
+    overdue: baseFiltered.filter((e) => isEntryOverdue(e, today)).length,
+    paid: baseFiltered.filter((e) => Boolean(e.payment_date)).length,
+  };
+
+  // Apply status filter
+  let filtered = baseFiltered;
+  if (selectedStatus === "open") {
+    filtered = baseFiltered.filter((e) => !e.payment_date);
+  } else if (selectedStatus === "overdue") {
+    filtered = baseFiltered.filter((e) => isEntryOverdue(e, today));
+  } else if (selectedStatus === "paid") {
+    filtered = baseFiltered.filter((e) => Boolean(e.payment_date));
+  }
+
+  const sorted = sortEntries(filtered, sortBy, sortDirection, today);
   const pageObj = paginate(sorted, rawPage, 10);
+  const entriesWithMeta = pageObj.items.map((e) => ({
+    ...e,
+    is_overdue: isEntryOverdue(e, today),
+  }));
+
+  const filterParams = {
+    q: searchQuery,
+    cost_center: selectedCostCenter,
+    status: selectedStatus !== "all" ? selectedStatus : "",
+    kind: selectedKind !== "all" ? selectedKind : "",
+    month: selectedMonth,
+  };
+
+  const statusLinks: Record<StatusFilter, string> = {
+    all: buildQueryString({
+      q: searchQuery,
+      cost_center: selectedCostCenter,
+      kind: selectedKind !== "all" ? selectedKind : "",
+      month: selectedMonth,
+      sort: sortBy,
+      dir: sortDirection,
+      page: 1,
+    }),
+    open: buildQueryString({
+      q: searchQuery,
+      cost_center: selectedCostCenter,
+      status: "open",
+      kind: selectedKind !== "all" ? selectedKind : "",
+      month: selectedMonth,
+      sort: sortBy,
+      dir: sortDirection,
+      page: 1,
+    }),
+    overdue: buildQueryString({
+      q: searchQuery,
+      cost_center: selectedCostCenter,
+      status: "overdue",
+      kind: selectedKind !== "all" ? selectedKind : "",
+      month: selectedMonth,
+      sort: sortBy,
+      dir: sortDirection,
+      page: 1,
+    }),
+    paid: buildQueryString({
+      q: searchQuery,
+      cost_center: selectedCostCenter,
+      status: "paid",
+      kind: selectedKind !== "all" ? selectedKind : "",
+      month: selectedMonth,
+      sort: sortBy,
+      dir: sortDirection,
+      page: 1,
+    }),
+  };
 
   const sortLinks: Record<string, string> = {};
   for (const column of SORTABLE_COLUMNS) {
     const nextDir = sortBy === column && sortDirection === "asc" ? "desc" : "asc";
     sortLinks[column] = buildQueryString({
-      q: searchQuery,
-      cost_center: selectedCostCenter,
+      ...filterParams,
       sort: column,
       dir: nextDir,
       page: 1,
@@ -320,29 +477,25 @@ function buildEntriesPageContext(
 
   const paginationLinks = {
     first: buildQueryString({
-      q: searchQuery,
-      cost_center: selectedCostCenter,
+      ...filterParams,
       sort: sortBy,
       dir: sortDirection,
       page: 1,
     }),
     previous: buildQueryString({
-      q: searchQuery,
-      cost_center: selectedCostCenter,
+      ...filterParams,
       sort: sortBy,
       dir: sortDirection,
       page: pageObj.previousPageNumber,
     }),
     next: buildQueryString({
-      q: searchQuery,
-      cost_center: selectedCostCenter,
+      ...filterParams,
       sort: sortBy,
       dir: sortDirection,
       page: pageObj.nextPageNumber,
     }),
     last: buildQueryString({
-      q: searchQuery,
-      cost_center: selectedCostCenter,
+      ...filterParams,
       sort: sortBy,
       dir: sortDirection,
       page: pageObj.numPages,
@@ -350,8 +503,7 @@ function buildEntriesPageContext(
     pages: pageObj.pageNumbers.map((num) => ({
       number: num,
       link: buildQueryString({
-        q: searchQuery,
-        cost_center: selectedCostCenter,
+        ...filterParams,
         sort: sortBy,
         dir: sortDirection,
         page: num,
@@ -359,12 +511,35 @@ function buildEntriesPageContext(
     })),
   };
 
+  const currentQuery = buildQueryString({
+    ...filterParams,
+    sort: sortBy !== DEFAULT_SORT_BY ? sortBy : "",
+    dir: sortDirection !== DEFAULT_SORT_DIRECTION ? sortDirection : "",
+    page: pageObj.number > 1 ? pageObj.number : "",
+  });
+  const computedReturnUrl = currentQuery ? `/entries/?${currentQuery}` : "/entries/";
+  const currentEntriesUrl = opts?.returnTo ? safeReturnPath(opts.returnTo, computedReturnUrl) : computedReturnUrl;
+  const editQuerySuffix = currentQuery ? `?${currentQuery}` : "";
+  const hasActiveFilters = Boolean(
+    searchQuery || selectedCostCenter || selectedStatus !== "all" || selectedKind !== "all" || selectedMonth
+  );
+
   return {
     title: "Lançamentos financeiros",
-    entries: pageObj.items,
+    entries: entriesWithMeta,
     page_obj: pageObj,
+    total_filtered_count: sorted.length,
     search_query: searchQuery,
     selected_cost_center: selectedCostCenter,
+    selected_status: selectedStatus,
+    selected_kind: selectedKind,
+    selected_month: selectedMonth,
+    available_months: availableMonths,
+    status_counts: statusCounts,
+    status_links: statusLinks,
+    has_active_filters: hasActiveFilters,
+    current_entries_url: currentEntriesUrl,
+    edit_query_suffix: editQuerySuffix,
     cost_centers: [...store.costCenters].sort((a, b) => a.description.localeCompare(b.description, "pt-BR")),
     categories: [...store.categories].sort((a, b) => a.description.localeCompare(b.description, "pt-BR")),
     payment_methods: PAYMENT_METHODS,
@@ -399,6 +574,7 @@ entriesRouter.post(
     { name: "comprovante", maxCount: 1 },
   ]),
   (req: Request, res: Response) => {
+    const returnTo = safeReturnPath(req.body.return_to, "/entries/");
     const parsed = parseEntryForm(req.body);
     if (!parsed.cleaned) {
       addFlash(req, "danger", "Corrija os erros antes de salvar.");
@@ -408,6 +584,7 @@ entriesRouter.post(
           formValues: parsed.values,
           formErrors: parsed.errors,
           formVisible: true,
+          returnTo,
         })
       );
       return;
@@ -420,7 +597,7 @@ entriesRouter.post(
       comprovante: files?.comprovante?.[0]?.originalname ?? null,
     });
     addFlash(req, "success", `Lançamento '${entry.description}' criado com sucesso.`);
-    res.redirect("/entries/");
+    res.redirect(returnTo);
   }
 );
 
@@ -451,6 +628,7 @@ entriesRouter.post(
       return;
     }
     const editingEntry = store.enrichEntry(raw);
+    const returnTo = safeReturnPath(req.body.return_to, "/entries/");
     const parsed = parseEntryForm(req.body);
     if (!parsed.cleaned) {
       addFlash(req, "danger", "Corrija os erros antes de salvar.");
@@ -461,6 +639,7 @@ entriesRouter.post(
           formErrors: parsed.errors,
           editingEntry,
           formVisible: true,
+          returnTo,
         })
       );
       return;
@@ -473,7 +652,7 @@ entriesRouter.post(
       comprovante: files?.comprovante?.[0]?.originalname ?? raw.comprovante,
     });
     addFlash(req, "success", `Lançamento '${updated?.description}' atualizado.`);
-    res.redirect("/entries/");
+    res.redirect(returnTo);
   }
 );
 
@@ -501,6 +680,31 @@ entriesRouter.post("/:id/clone/", (req: Request, res: Response) => {
   res.redirect(`/entries/${cloned.id}/edit/`);
 });
 
+// POST /entries/:id/toggle-paid/
+entriesRouter.post("/:id/toggle-paid/", (req: Request, res: Response) => {
+  const id = Number(req.params.id);
+  const raw = store.entries.find((e) => e.id === id);
+  if (!raw) {
+    res.status(404).send("Lançamento não encontrado.");
+    return;
+  }
+
+  if (raw.payment_date) {
+    store.updateEntry(id, { payment_date: null, received_value: null });
+    addFlash(req, "info", `Lançamento '${raw.description}' marcado como em aberto.`);
+  } else {
+    store.updateEntry(id, {
+      payment_date: todayISO(),
+      received_value: raw.original_value,
+    });
+    addFlash(req, "success", `Lançamento '${raw.description}' marcado como liquidado.`);
+  }
+
+  const rawReturn = String(req.body.return_to ?? "");
+  const safeReturn = rawReturn.startsWith("/") && !rawReturn.startsWith("//") ? rawReturn : "/";
+  res.redirect(safeReturn);
+});
+
 // POST /entries/:id/delete/
 entriesRouter.post("/:id/delete/", (req: Request, res: Response) => {
   const id = Number(req.params.id);
@@ -509,7 +713,9 @@ entriesRouter.post("/:id/delete/", (req: Request, res: Response) => {
     return;
   }
   addFlash(req, "success", "Lançamento removido.");
-  res.redirect("/entries/");
+  const rawReturn = String(req.body.return_to ?? "");
+  const safeReturn = rawReturn.startsWith("/") && !rawReturn.startsWith("//") ? rawReturn : "/entries/";
+  res.redirect(safeReturn);
 });
 
 // ==================== INBOX ====================
@@ -527,11 +733,20 @@ entriesRouter.get("/inbox/", (req: Request, res: Response) => {
   const rawFilter = String(req.query.filter ?? "pending");
   const validFilter = INBOX_FILTERS.some((f) => f.value === rawFilter) ? rawFilter : "pending";
 
-  let items = store.inboxItems.map((i) => store.enrichInboxItem(i));
-  if (validFilter === "pending") items = items.filter((i) => i.status === "pending");
-  else if (validFilter === "imported") items = items.filter((i) => i.status === "imported");
-  else if (validFilter === "discarded") items = items.filter((i) => i.status === "discarded");
-  else if (validFilter === "ai_error") items = items.filter((i) => i.ai_status === "error");
+  const allItems = store.inboxItems.map((i) => store.enrichInboxItem(i));
+  const filterCounts: Record<string, number> = {
+    pending: allItems.filter((i) => i.status === "pending").length,
+    imported: allItems.filter((i) => i.status === "imported").length,
+    discarded: allItems.filter((i) => i.status === "discarded").length,
+    ai_error: allItems.filter((i) => i.ai_status === "error").length,
+    all: allItems.length,
+  };
+
+  let items = allItems;
+  if (validFilter === "pending") items = allItems.filter((i) => i.status === "pending");
+  else if (validFilter === "imported") items = allItems.filter((i) => i.status === "imported");
+  else if (validFilter === "discarded") items = allItems.filter((i) => i.status === "discarded");
+  else if (validFilter === "ai_error") items = allItems.filter((i) => i.ai_status === "error");
 
   items.sort((a, b) => b.received_at.localeCompare(a.received_at));
 
@@ -540,6 +755,7 @@ entriesRouter.get("/inbox/", (req: Request, res: Response) => {
     items: items.slice(0, 100),
     selected_filter: validFilter,
     filters: INBOX_FILTERS,
+    filter_counts: filterCounts,
   });
 });
 
@@ -776,7 +992,7 @@ entriesRouter.post("/inbox/:id/discard/", (req: Request, res: Response) => {
 });
 
 // POST /entries/inbox/:id/reprocess/
-entriesRouter.post("/inbox/:id/reprocess/", (req: Request, res: Response) => {
+entriesRouter.post("/inbox/:id/reprocess/", async (req: Request, res: Response) => {
   const id = Number(req.params.id);
   const item = store.inboxItems.find((i) => i.id === id);
   if (!item) {
@@ -793,12 +1009,56 @@ entriesRouter.post("/inbox/:id/reprocess/", (req: Request, res: Response) => {
     res.redirect(`/entries/inbox/${id}/`);
     return;
   }
-  item.ai_status = "processed";
-  item.ai_provider = process.env.AI_PROVIDER || "mock";
-  item.ai_model = process.env.AI_MODEL || "local-preview";
-  item.ai_confidence = 0.85;
+
+  const activeAI = configStore.getActiveAI();
+  item.ai_status = "processing";
   item.ai_error = "";
   item.updated_at = new Date().toISOString();
-  addFlash(req, "success", "Análise da IA atualizada.");
+
+  const task = await taskRunner.enqueue({
+    kind: "inbox_ai",
+    title: `Inbox #${item.id} · ${item.description || item.original_filename || "texto"}`,
+    provider: activeAI.provider,
+    model: activeAI.model,
+    handler: async () => {
+      try {
+        const result = await analyzeInboxTextWithAI({
+          text: item.original_text || item.description,
+          filename: item.original_filename || item.attachment || "",
+          categories: store.categories,
+        });
+        if (result.suggestion.description) item.description = result.suggestion.description;
+        if (result.suggestion.recipient_name) item.recipient_name = result.suggestion.recipient_name;
+        if (result.suggestion.amount !== null) item.amount = result.suggestion.amount;
+        if (result.suggestion.transaction_date) item.transaction_date = result.suggestion.transaction_date;
+        if (result.suggestion.transaction_type) item.transaction_type = result.suggestion.transaction_type;
+        if (result.suggestion.payment_method) item.payment_method = result.suggestion.payment_method;
+        if (result.suggestion.category_id !== null) item.category_id = result.suggestion.category_id;
+        item.ai_status = "processed";
+        item.ai_provider = result.provider;
+        item.ai_model = result.model;
+        item.ai_confidence = result.suggestion.confidence;
+        item.ai_error = "";
+        item.updated_at = new Date().toISOString();
+        return {
+          summary: `Item #${item.id} analisado via ${AI_PROVIDERS[result.provider].label} (${result.model}).`,
+          resultCount: 1,
+        };
+      } catch (err) {
+        item.ai_status = "error";
+        item.ai_error = err instanceof Error ? err.message : "Erro ao processar item com IA.";
+        item.updated_at = new Date().toISOString();
+        throw err;
+      }
+    },
+  });
+
+  if (task.status === "failed") {
+    addFlash(req, "danger", task.error || "Falha ao reprocessar item da Inbox.");
+  } else if (task.status === "succeeded") {
+    addFlash(req, "success", task.summary);
+  } else {
+    addFlash(req, "info", "Reprocessamento da Inbox enfileirado em segundo plano.");
+  }
   res.redirect(`/entries/inbox/${id}/`);
 });

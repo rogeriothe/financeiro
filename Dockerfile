@@ -1,19 +1,24 @@
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm
+FROM oven/bun:1-slim AS deps
 
 WORKDIR /app
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile
 
-ENV UV_NO_CACHE=1 \
-    PYTHONUNBUFFERED=1 \
-    DJANGO_SETTINGS_MODULE=financeiro_project.settings \
-    PORT=8000
+FROM node:22-slim AS runtime
 
-COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-dev || uv sync --no-dev
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=3000
 
-COPY . .
+COPY --from=deps --chown=node:node /app/node_modules ./node_modules
+COPY --chown=node:node package.json tsconfig.json server.ts ./
+COPY --chown=node:node app ./app
+COPY --chown=node:node views ./views
+COPY --chown=node:node public ./public
+COPY --chown=node:node src/assets ./src/assets
 
-RUN uv sync
+USER node
 
-EXPOSE 8000
+EXPOSE 3000
 
-CMD ["uv", "run", "python", "src/manage.py", "runserver", "0.0.0.0:8000"]
+CMD ["npm", "start"]

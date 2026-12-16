@@ -1,119 +1,223 @@
 <%- include("../partials/header", { title: "Lançamentos financeiros" }) %>
 
-  <div
-    class="row g-4 align-items-start mb-5"
-    id="entries-layout"
-    data-start-visible="<%= form_visible ? 'true' : 'false' %>"
-  >
-    <div class="col-lg-4<%= !form_visible ? ' d-none' : '' %>" id="entry-form-column">
-      <div class="card shadow-sm">
-        <div class="card-header">
-          <h5 class="mb-0">
-            <%= editing_entry ? "Editar lançamento" : "Novo lançamento" %>
-          </h5>
-        </div>
-        <div class="card-body">
-          <div id="entry-form">
-            <%- include("partials/entry_form") %>
-          </div>
-          <small class="text-muted d-block mt-2">
-            Valores positivos representam recebimentos; negativos representam pagamentos.
-          </small>
-        </div>
+<div
+  id="entries-page"
+  class="mb-5"
+  data-start-visible="<%= form_visible ? 'true' : 'false' %>"
+  data-is-editing="<%= editing_entry ? 'true' : 'false' %>"
+>
+  <!-- Cabeçalho da página -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Lançamentos</h1>
+      <div class="small text-muted tabular-nums">
+        Contas a pagar e receber · <%= total_filtered_count %> <%= total_filtered_count === 1 ? "registro" : "registros" %>
       </div>
     </div>
-    <div class="col-lg-<%= form_visible ? '8' : '12' %>" id="entries-column">
-      <div id="entries-summary" class="mb-3">
-        <%- include("partials/entry_summary") %>
-      </div>
-      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-        <button
-          type="button"
-          class="btn btn-primary<%= form_visible ? ' d-none' : '' %>"
-          id="toggle-form-btn"
-        >
-          Novo
-        </button>
-        <form method="get" action="/entries/" class="ms-auto">
-          <div class="row g-2">
-            <div class="col-12 col-md">
-              <input
-                type="search"
-                name="q"
-                class="form-control"
-                placeholder="Buscar descrição..."
-                value="<%= search_query %>"
-              />
-            </div>
-            <div class="col-12 col-md-auto">
-              <select name="cost_center" class="form-select">
-                <option value="">Todos centros de custo</option>
-                <% for (const cc of cost_centers) { %>
-                  <option value="<%= cc.id %>" <%= selected_cost_center === String(cc.id) ? "selected" : "" %>>
-                    <%= cc.description %>
-                  </option>
-                <% } %>
-              </select>
-            </div>
-            <input type="hidden" name="sort" value="<%= sort_by %>" />
-            <input type="hidden" name="dir" value="<%= sort_direction %>" />
-            <div class="col-12 col-md-auto">
-              <button class="btn btn-outline-secondary w-100" type="submit">
-                Filtrar
-              </button>
-            </div>
-          </div>
-        </form>
-      </div>
-      <div class="card shadow-sm mt-4">
-        <div class="card-header">
-          <h5 class="mb-0">Lançamentos</h5>
-        </div>
-        <%- include("partials/entry_table") %>
-      </div>
-    </div>
+    <button
+      type="button"
+      class="btn btn-primary"
+      id="open-entry-offcanvas-btn"
+    >
+      <i class="bi bi-plus-lg me-1"></i>Novo lançamento
+    </button>
   </div>
 
-  <script>
-    (function () {
-      const layout = document.getElementById("entries-layout");
-      const formColumn = document.getElementById("entry-form-column");
-      const entriesColumn = document.getElementById("entries-column");
-      const toggleBtn = document.getElementById("toggle-form-btn");
-      if (!layout || !formColumn || !entriesColumn || !toggleBtn) {
-        return;
-      }
+  <!-- Resumo em 3 blocos consolidados -->
+  <div id="entries-summary" class="mb-3">
+    <%- include("partials/entry_summary") %>
+  </div>
 
-      const showForm = () => {
-        formColumn.classList.remove("d-none");
-        entriesColumn.classList.remove("col-lg-12");
-        entriesColumn.classList.add("col-lg-8");
-        toggleBtn.classList.add("d-none");
-        const firstInput = formColumn.querySelector(
-          "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])"
-        );
-        if (firstInput) {
-          firstInput.focus();
+  <!-- Barra de filtros rápidos -->
+  <div class="entry-toolbar mb-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+      <div class="agenda-segmented flex-wrap" role="group" aria-label="Filtrar por status">
+        <a
+          href="/entries/<%= status_links.all ? '?' + status_links.all : '' %>"
+          class="agenda-seg-btn<%= selected_status === 'all' ? ' active' : '' %>"
+        >
+          Todos <span class="entry-seg-count tabular-nums"><%= status_counts.all %></span>
+        </a>
+        <a
+          href="/entries/<%= status_links.open ? '?' + status_links.open : '' %>"
+          class="agenda-seg-btn<%= selected_status === 'open' ? ' active' : '' %>"
+        >
+          Em aberto <span class="entry-seg-count tabular-nums"><%= status_counts.open %></span>
+        </a>
+        <a
+          href="/entries/<%= status_links.overdue ? '?' + status_links.overdue : '' %>"
+          class="agenda-seg-btn<%= selected_status === 'overdue' ? ' active' : '' %><%= status_counts.overdue > 0 ? ' entry-seg-overdue' : '' %>"
+        >
+          Vencidos
+          <% if (status_counts.overdue > 0) { %>
+            <span class="entry-overdue-count tabular-nums"><%= status_counts.overdue %></span>
+          <% } else { %>
+            <span class="entry-seg-count tabular-nums">0</span>
+          <% } %>
+        </a>
+        <a
+          href="/entries/<%= status_links.paid ? '?' + status_links.paid : '' %>"
+          class="agenda-seg-btn<%= selected_status === 'paid' ? ' active' : '' %>"
+        >
+          Liquidados <span class="entry-seg-count tabular-nums"><%= status_counts.paid %></span>
+        </a>
+      </div>
+
+      <% if (has_active_filters) { %>
+        <a href="/entries/" class="btn btn-link btn-sm text-decoration-none text-muted px-2">
+          <i class="bi bi-x-circle me-1"></i>Limpar filtros
+        </a>
+      <% } %>
+    </div>
+
+    <form method="get" action="/entries/" id="entries-filter-form">
+      <% if (selected_status !== "all") { %>
+        <input type="hidden" name="status" value="<%= selected_status %>" />
+      <% } %>
+      <input type="hidden" name="sort" value="<%= sort_by %>" />
+      <input type="hidden" name="dir" value="<%= sort_direction %>" />
+      <div class="row g-2 align-items-center">
+        <div class="col-12 col-lg-4">
+          <div class="input-group input-group-sm">
+            <span class="input-group-text bg-white text-muted border-end-0">
+              <i class="bi bi-search"></i>
+            </span>
+            <input
+              type="search"
+              name="q"
+              class="form-control border-start-0"
+              placeholder="Buscar descrição, categoria ou centro..."
+              value="<%= search_query %>"
+              aria-label="Buscar lançamentos"
+            />
+          </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <select name="month" class="form-select form-select-sm" aria-label="Filtrar por mês" onchange="this.form.submit()">
+            <option value="">Todos os meses</option>
+            <% for (const m of available_months) { %>
+              <option value="<%= m.value %>" <%= selected_month === m.value ? "selected" : "" %>>
+                <%= m.label %>
+              </option>
+            <% } %>
+          </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <select name="kind" class="form-select form-select-sm" aria-label="Filtrar por tipo" onchange="this.form.submit()">
+            <option value="all" <%= selected_kind === "all" ? "selected" : "" %>>Todos os tipos</option>
+            <option value="receber" <%= selected_kind === "receber" ? "selected" : "" %>>Receber</option>
+            <option value="pagar" <%= selected_kind === "pagar" ? "selected" : "" %>>Pagar</option>
+          </select>
+        </div>
+        <div class="col-12 col-md-4 col-lg-3">
+          <select name="cost_center" class="form-select form-select-sm" aria-label="Filtrar por centro de custo" onchange="this.form.submit()">
+            <option value="">Todos centros de custo</option>
+            <% for (const cc of cost_centers) { %>
+              <option value="<%= cc.id %>" <%= selected_cost_center === String(cc.id) ? "selected" : "" %>>
+                <%= cc.description %>
+              </option>
+            <% } %>
+          </select>
+        </div>
+        <div class="col-12 col-lg-1 d-grid">
+          <button class="btn btn-outline-secondary btn-sm" type="submit">
+            Filtrar
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Tabela em largura total -->
+  <div class="inv-surface overflow-hidden">
+    <%- include("partials/entry_table") %>
+  </div>
+</div>
+
+<!-- Painel lateral deslizante (Offcanvas) para Novo / Editar lançamento -->
+<div
+  class="offcanvas offcanvas-end entry-offcanvas"
+  tabindex="-1"
+  id="entryOffcanvas"
+  aria-labelledby="entryOffcanvasLabel"
+>
+  <div class="offcanvas-header border-bottom">
+    <div>
+      <h5 class="offcanvas-title fw-semibold mb-0" id="entryOffcanvasLabel">
+        <%= editing_entry ? "Editar lançamento" : "Novo lançamento" %>
+      </h5>
+      <div class="small text-muted" id="entryOffcanvasSubtitle">
+        <%= editing_entry ? "Atualize os dados do lançamento selecionado" : "Informe os dados da conta a pagar ou receber" %>
+      </div>
+    </div>
+    <% if (editing_entry) { %>
+      <a href="<%= current_entries_url %>" class="btn-close" aria-label="Fechar"></a>
+    <% } else { %>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Fechar"></button>
+    <% } %>
+  </div>
+  <div class="offcanvas-body">
+    <div id="entry-form">
+      <%- include("partials/entry_form") %>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const pageEl = document.getElementById("entries-page");
+    const offcanvasEl = document.getElementById("entryOffcanvas");
+    const openBtn = document.getElementById("open-entry-offcanvas-btn");
+    if (!pageEl || !offcanvasEl || typeof bootstrap === "undefined") {
+      return;
+    }
+
+    const offcanvas = bootstrap.Offcanvas.getOrCreateInstance(offcanvasEl);
+    const startVisible = pageEl.dataset.startVisible === "true";
+    const isEditing = pageEl.dataset.isEditing === "true";
+
+    offcanvasEl.addEventListener("shown.bs.offcanvas", function () {
+      const firstInput = offcanvasEl.querySelector(
+        "input:not([type='hidden']):not([disabled]), select:not([disabled])"
+      );
+      if (firstInput) {
+        firstInput.focus();
+      }
+    });
+
+    if (openBtn) {
+      openBtn.addEventListener("click", function () {
+        if (isEditing) {
+          const form = document.getElementById("entry-main-form");
+          const titleEl = document.getElementById("entryOffcanvasLabel");
+          const subtitleEl = document.getElementById("entryOffcanvasSubtitle");
+          const submitBtn = document.getElementById("entry-form-submit-btn");
+          if (form) {
+            form.action = "/entries/create/";
+            form.reset();
+            const desc = form.querySelector("#id_description");
+            if (desc) desc.value = "";
+            const orig = form.querySelector("#id_original_value");
+            if (orig) orig.value = "";
+            const rec = form.querySelector("#id_received_value");
+            if (rec) rec.value = "";
+            const payDate = form.querySelector("#id_payment_date");
+            if (payDate) payDate.value = "";
+            const pagar = form.querySelector("#id_tipo_pagar");
+            if (pagar) pagar.checked = true;
+          }
+          if (titleEl) titleEl.textContent = "Novo lançamento";
+          if (subtitleEl) subtitleEl.textContent = "Informe os dados da conta a pagar ou receber";
+          if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-check2 me-1"></i>Salvar lançamento';
         }
-      };
+        offcanvas.show();
+      });
+    }
 
-      const hideForm = () => {
-        formColumn.classList.add("d-none");
-        entriesColumn.classList.remove("col-lg-8");
-        entriesColumn.classList.add("col-lg-12");
-        toggleBtn.classList.remove("d-none");
-        toggleBtn.textContent = "Novo";
-      };
-
-      const startVisible = layout.dataset.startVisible === "true";
-      if (!startVisible) {
-        hideForm();
-      } else {
-        showForm();
-      }
-
-      toggleBtn.addEventListener("click", showForm);
-    })();
-  </script>
+    if (startVisible) {
+      offcanvas.show();
+    }
+  });
+</script>
 
 <%- include("../partials/footer") %>

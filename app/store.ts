@@ -181,6 +181,48 @@ export interface Task {
   created_at: string;
 }
 
+export type InvestmentMovementKind = "aporte" | "resgate" | "rendimento";
+
+export const INVESTMENT_MOVEMENT_LABELS: Record<InvestmentMovementKind, string> = {
+  aporte: "Aporte",
+  resgate: "Resgate",
+  rendimento: "Rendimento",
+};
+
+export interface InvestmentType {
+  id: number;
+  name: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvestmentMovement {
+  id: number;
+  investment_type_id: number;
+  kind: InvestmentMovementKind;
+  date: string; // YYYY-MM-DD
+  amount: number; // positive for aporte/resgate; positive or negative for rendimento
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EnrichedInvestmentMovement extends InvestmentMovement {
+  investment_type: InvestmentType;
+  kind_label: string;
+}
+
+export interface InvestmentTypeSummary extends InvestmentType {
+  total_aportado: number;
+  total_resgatado: number;
+  capital_liquido: number;
+  total_rendimentos: number;
+  saldo_atual: number;
+  rentabilidade_pct: number;
+  movements_count: number;
+}
+
 // In-memory store (data resets when container restarts/sleeps)
 class InMemoryStore {
   categories: Category[] = [];
@@ -191,6 +233,8 @@ class InMemoryStore {
   gastos: Gasto[] = [];
   taskLists: TaskList[] = [];
   tasks: Task[] = [];
+  investmentTypes: InvestmentType[] = [];
+  investmentMovements: InvestmentMovement[] = [];
 
   private nextIds = {
     category: 1,
@@ -201,6 +245,8 @@ class InMemoryStore {
     gasto: 1,
     taskList: 1,
     task: 1,
+    investmentType: 1,
+    investmentMovement: 1,
   };
 
   constructor() {
@@ -343,6 +389,30 @@ class InMemoryStore {
         comprovante: null,
       },
       {
+        description: "Aluguel e condomínio",
+        category_id: 5,
+        cost_center_id: 2,
+        forma_pagamento: "PIX",
+        due_date: monthDate(0, 5),
+        original_value: -2150.0,
+        received_value: -2150.0,
+        payment_date: monthDate(0, 5),
+        fatura: null,
+        comprovante: null,
+      },
+      {
+        description: "Plano de saúde",
+        category_id: 7,
+        cost_center_id: 1,
+        forma_pagamento: "Débito",
+        due_date: monthDate(0, 8),
+        original_value: -640.0,
+        received_value: null,
+        payment_date: null,
+        fatura: null,
+        comprovante: null,
+      },
+      {
         description: "Mensalidade atual",
         category_id: 1,
         cost_center_id: 3,
@@ -385,6 +455,18 @@ class InMemoryStore {
         forma_pagamento: "PIX",
         due_date: monthDate(0, 22),
         original_value: -285.4,
+        received_value: null,
+        payment_date: null,
+        fatura: null,
+        comprovante: null,
+      },
+      {
+        description: "Consultoria projeto web",
+        category_id: 2,
+        cost_center_id: 4,
+        forma_pagamento: "PIX",
+        due_date: monthDate(0, 26),
+        original_value: 1850.0,
         received_value: null,
         payment_date: null,
         fatura: null,
@@ -575,6 +657,61 @@ class InMemoryStore {
         created_at: nowIso,
       }
     );
+
+    // Seed Investment Types & Movements
+    this.investmentTypes.push(
+      {
+        id: this.nextIds.investmentType++,
+        name: "Tesouro Selic 2029",
+        description: "Reserva de emergência com liquidez diária e baixo risco",
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+      {
+        id: this.nextIds.investmentType++,
+        name: "CDB 100% CDI",
+        description: "Renda fixa bancária para objetivos de médio prazo",
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+      {
+        id: this.nextIds.investmentType++,
+        name: "Fundos Imobiliários (FIIs)",
+        description: "Carteira de FIIs de logística e recebíveis para renda mensal",
+        created_at: nowIso,
+        updated_at: nowIso,
+      }
+    );
+
+    const seedMovements: Omit<InvestmentMovement, "id" | "created_at" | "updated_at">[] = [
+      { investment_type_id: 1, kind: "aporte", date: monthDate(-4, 5), amount: 8000.0, notes: "Aporte inicial reserva" },
+      { investment_type_id: 2, kind: "aporte", date: monthDate(-4, 10), amount: 5000.0, notes: "Aplicação CDB banco digital" },
+      { investment_type_id: 1, kind: "rendimento", date: monthDate(-3, 28), amount: 74.2, notes: "Rendimento mensal Selic" },
+      { investment_type_id: 2, kind: "rendimento", date: monthDate(-3, 28), amount: 46.8, notes: "Juros mensais CDI" },
+      { investment_type_id: 3, kind: "aporte", date: monthDate(-3, 12), amount: 3500.0, notes: "Compra de cotas iniciais" },
+      { investment_type_id: 1, kind: "aporte", date: monthDate(-2, 6), amount: 1500.0, notes: "Reforço mensal" },
+      { investment_type_id: 1, kind: "rendimento", date: monthDate(-2, 28), amount: 89.4, notes: "Rendimento mensal Selic" },
+      { investment_type_id: 2, kind: "rendimento", date: monthDate(-2, 28), amount: 49.1, notes: "Juros mensais CDI" },
+      { investment_type_id: 3, kind: "rendimento", date: monthDate(-2, 15), amount: 34.5, notes: "Proventos mensais FIIs" },
+      { investment_type_id: 2, kind: "resgate", date: monthDate(-1, 14), amount: 1000.0, notes: "Resgate parcial para despesa prevista" },
+      { investment_type_id: 3, kind: "aporte", date: monthDate(-1, 18), amount: 1500.0, notes: "Novas cotas FIIs" },
+      { investment_type_id: 1, kind: "rendimento", date: monthDate(-1, 28), amount: 93.1, notes: "Rendimento mensal Selic" },
+      { investment_type_id: 2, kind: "rendimento", date: monthDate(-1, 28), amount: 41.2, notes: "Juros mensais CDI" },
+      { investment_type_id: 3, kind: "rendimento", date: monthDate(-1, 15), amount: 48.9, notes: "Dividendos FIIs" },
+      { investment_type_id: 1, kind: "aporte", date: monthDate(0, 5), amount: 1200.0, notes: "Aporte mensal programado" },
+      { investment_type_id: 1, kind: "rendimento", date: monthDate(0, 15), amount: 102.6, notes: "Rendimento acumulado no mês" },
+      { investment_type_id: 2, kind: "rendimento", date: monthDate(0, 15), amount: 39.8, notes: "Rendimento CDI" },
+      { investment_type_id: 3, kind: "rendimento", date: monthDate(0, 15), amount: 52.4, notes: "Proventos do mês" },
+    ];
+
+    for (const mov of seedMovements) {
+      this.investmentMovements.push({
+        id: this.nextIds.investmentMovement++,
+        ...mov,
+        created_at: nowIso,
+        updated_at: nowIso,
+      });
+    }
   }
 
   getCategory(id: number | null): Category | null {
@@ -951,6 +1088,135 @@ class InMemoryStore {
         t.order = index;
       });
     }
+    return true;
+  }
+
+  // ==================== INVESTMENTS ====================
+
+  getInvestmentType(id: number): InvestmentType | null {
+    return this.investmentTypes.find((t) => t.id === id) ?? null;
+  }
+
+  createInvestmentType(data: { name: string; description: string }): InvestmentType {
+    const nowIso = new Date().toISOString();
+    const created: InvestmentType = {
+      id: this.nextIds.investmentType++,
+      name: data.name,
+      description: data.description,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    this.investmentTypes.push(created);
+    return created;
+  }
+
+  updateInvestmentType(id: number, patch: { name: string; description: string }): InvestmentType | null {
+    const existing = this.investmentTypes.find((t) => t.id === id);
+    if (!existing) return null;
+    existing.name = patch.name;
+    existing.description = patch.description;
+    existing.updated_at = new Date().toISOString();
+    return existing;
+  }
+
+  deleteInvestmentType(id: number): { deleted: boolean; error?: string } {
+    const hasMovements = this.investmentMovements.some((m) => m.investment_type_id === id);
+    if (hasMovements) {
+      return {
+        deleted: false,
+        error: "Não é possível excluir um tipo de investimento que possui movimentações registradas.",
+      };
+    }
+    const idx = this.investmentTypes.findIndex((t) => t.id === id);
+    if (idx === -1) return { deleted: false, error: "Tipo de investimento não encontrado." };
+    this.investmentTypes.splice(idx, 1);
+    return { deleted: true };
+  }
+
+  summarizeInvestmentType(invType: InvestmentType): InvestmentTypeSummary {
+    const movs = this.investmentMovements.filter((m) => m.investment_type_id === invType.id);
+    let total_aportado = 0;
+    let total_resgatado = 0;
+    let total_rendimentos = 0;
+
+    for (const m of movs) {
+      if (m.kind === "aporte") total_aportado += m.amount;
+      else if (m.kind === "resgate") total_resgatado += m.amount;
+      else if (m.kind === "rendimento") total_rendimentos += m.amount;
+    }
+
+    total_aportado = round2(total_aportado);
+    total_resgatado = round2(total_resgatado);
+    total_rendimentos = round2(total_rendimentos);
+    const capital_liquido = round2(total_aportado - total_resgatado);
+    const saldo_atual = round2(capital_liquido + total_rendimentos);
+    const rentabilidade_pct = total_aportado > 0 ? round2((total_rendimentos / total_aportado) * 100) : 0;
+
+    return {
+      ...invType,
+      total_aportado,
+      total_resgatado,
+      capital_liquido,
+      total_rendimentos,
+      saldo_atual,
+      rentabilidade_pct,
+      movements_count: movs.length,
+    };
+  }
+
+  getAllInvestmentSummaries(): InvestmentTypeSummary[] {
+    return [...this.investmentTypes]
+      .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+      .map((t) => this.summarizeInvestmentType(t));
+  }
+
+  enrichInvestmentMovement(mov: InvestmentMovement): EnrichedInvestmentMovement {
+    const investment_type = this.getInvestmentType(mov.investment_type_id) ?? {
+      id: 0,
+      name: "Investimento removido",
+      description: "",
+      created_at: "",
+      updated_at: "",
+    };
+    return {
+      ...mov,
+      investment_type,
+      kind_label: INVESTMENT_MOVEMENT_LABELS[mov.kind] ?? mov.kind,
+    };
+  }
+
+  getAllInvestmentMovements(): EnrichedInvestmentMovement[] {
+    return this.investmentMovements.map((m) => this.enrichInvestmentMovement(m));
+  }
+
+  createInvestmentMovement(
+    data: Omit<InvestmentMovement, "id" | "created_at" | "updated_at">
+  ): InvestmentMovement {
+    const nowIso = new Date().toISOString();
+    const created: InvestmentMovement = {
+      id: this.nextIds.investmentMovement++,
+      ...data,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+    this.investmentMovements.push(created);
+    return created;
+  }
+
+  updateInvestmentMovement(
+    id: number,
+    patch: Partial<Omit<InvestmentMovement, "id" | "created_at">>
+  ): InvestmentMovement | null {
+    const existing = this.investmentMovements.find((m) => m.id === id);
+    if (!existing) return null;
+    Object.assign(existing, patch, { updated_at: new Date().toISOString() });
+    return existing;
+  }
+
+  deleteInvestmentMovement(id: number): boolean {
+    const idx = this.investmentMovements.findIndex((m) => m.id === id);
+    if (idx === -1) return false;
+    this.investmentMovements.splice(idx, 1);
     return true;
   }
 }

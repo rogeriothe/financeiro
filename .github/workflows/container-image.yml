@@ -1,4 +1,4 @@
-name: Build container image
+name: CI & Build container image
 
 on:
   pull_request:
@@ -15,11 +15,47 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BASE_IMAGE: ghcr.io/astral-sh/uv:python3.12-bookworm
   REGISTRY: ghcr.io
 
 jobs:
+  trivy-check:
+    name: Trivy library scan & typecheck
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Scan libraries with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln,secret"
+          vuln-type: "library"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          format: "table"
+          exit-code: "1"
+
+      - name: Lint and typecheck
+        run: |
+          bun run lint
+          bun run build
+
   build:
+    name: Build and publish container image
+    needs: trivy-check
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,71 +67,49 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Define image metadata
         id: image
         shell: bash
         run: |
+          set -euo pipefail
           image="${REGISTRY}/${GITHUB_REPOSITORY,,}"
-          tag="sha-${GITHUB_SHA::12}"
-          echo "name=${image}" >> "${GITHUB_OUTPUT}"
-          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
-          echo "ref=${image}:${tag}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build image without Dockerfile
-        shell: bash
-        env:
-          IMAGE_REF: ${{ steps.image.outputs.ref }}
-        run: |
-          set -euo pipefail
-
-          container="$(buildah from "${BASE_IMAGE}")"
-          trap 'buildah rm "${container}"' EXIT
-
-          buildah config --workingdir /app "${container}"
-          buildah copy "${container}" pyproject.toml uv.lock README.md /app/
-          buildah copy "${container}" src /app/src
-          buildah run "${container}" -- uv sync --frozen --no-dev
-
-          buildah config \
-            --env DJANGO_SETTINGS_MODULE=financeiro_project.settings \
-            --env PYTHONUNBUFFERED=1 \
-            --env PORT=8000 \
-            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
-            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --port 8000 \
-            --entrypoint '[]' \
-            --cmd '["/app/.venv/bin/python","src/manage.py","runserver","0.0.0.0:8000"]' \
-            "${container}"
-
-          buildah commit "${container}" "${IMAGE_REF}"
-
-      - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "${REGISTRY_TOKEN}" | buildah login \
-            --username "${GITHUB_ACTOR}" \
-            --password-stdin \
-            "${REGISTRY}"
-
-      - name: Push image
-        if: github.event_name != 'pull_request'
-        shell: bash
-        env:
-          IMAGE_NAME: ${{ steps.image.outputs.name }}
-          IMAGE_REF: ${{ steps.image.outputs.ref }}
-        run: |
-          set -euo pipefail
-
-          buildah push "${IMAGE_REF}"
+          sha_tag="${image}:sha-${GITHUB_SHA::12}"
+          tags="${sha_tag}"
 
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
             version="${GITHUB_REF_NAME#v}"
-            buildah tag "${IMAGE_REF}" "${IMAGE_NAME}:${version}"
-            buildah push "${IMAGE_NAME}:${version}"
+            tags="${tags}"$'\n'"${image}:${version}"
           elif [[ "${GITHUB_REF_NAME}" == "main" || "${GITHUB_REF_NAME}" == "master" ]]; then
-            buildah tag "${IMAGE_REF}" "${IMAGE_NAME}:latest"
-            buildah push "${IMAGE_NAME}:latest"
+            tags="${tags}"$'\n'"${image}:latest"
           fi
+
+          {
+            echo "tags<<EOF"
+            echo "${tags}"
+            echo "EOF"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push container image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ${{ steps.image.outputs.tags }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,9 +1,15 @@
 import { Request, Response, Router } from "express";
 import multer from "multer";
+import { AI_PROVIDERS, configStore } from "../configStore.js";
 import { buildQueryString, formatDateTimeLocalInput, paginate, round2 } from "../helpers.js";
+import { extractCreditCardInvoiceFromPdf } from "../services/aiInvoice.js";
 import { Cartao, EnrichedGasto, store } from "../store.js";
+import { taskRunner } from "../tasks.js";
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
 export const cartaoRouter = Router();
 
 const DEFAULT_SORT_BY = "data_compra";
@@ -104,20 +110,53 @@ function parseCartaoForm(body: Record<string, unknown>, editingId?: number) {
   };
 }
 
+function safeReturnPath(raw: unknown, fallback: string): string {
+  const value = String(raw ?? "").trim();
+  if (value.startsWith("/") && !value.startsWith("//")) {
+    return value;
+  }
+  return fallback;
+}
+
 function buildCartaoContext(opts?: {
   formValues?: CartaoFormValues;
   formErrors?: FormErrors;
   editingCartao?: Cartao | null;
+  formVisible?: boolean;
 }) {
   const editingCartao = opts?.editingCartao ?? null;
+  const formVisible = opts?.formVisible ?? Boolean(editingCartao);
   const cartoes = [...store.cartoes]
     .sort((a, b) => a.nome_apelido.localeCompare(b.nome_apelido, "pt-BR"))
-    .map((c) => store.enrichCartao(c));
+    .map((c) => {
+      const enriched = store.enrichCartao(c);
+      const limite_utilizado = round2(Math.max(0, enriched.limite_total - enriched.limite_disponivel));
+      const uso_pct =
+        enriched.limite_total > 0
+          ? Math.min(100, Math.round((limite_utilizado / enriched.limite_total) * 100))
+          : 0;
+      return {
+        ...enriched,
+        limite_utilizado,
+        uso_pct,
+      };
+    });
+
+  const total_limite = round2(cartoes.reduce((s, c) => s + c.limite_total, 0));
+  const total_utilizado = round2(cartoes.reduce((s, c) => s + c.limite_utilizado, 0));
+  const total_disponivel = round2(cartoes.reduce((s, c) => s + c.limite_disponivel, 0));
+  const total_uso_pct =
+    total_limite > 0 ? Math.min(100, Math.round((total_utilizado / total_limite) * 100)) : 0;
 
   return {
     title: "Cartões",
     cartoes,
+    total_limite,
+    total_utilizado,
+    total_disponivel,
+    total_uso_pct,
     editing_cartao: editingCartao,
+    form_visible: formVisible,
     form_values: opts?.formValues ?? defaultCartaoFormValues(editingCartao),
     form_errors: opts?.formErrors ?? {},
     form_action: editingCartao ? `/cartao/cartoes/${editingCartao.id}/edit/` : "/cartao/cartoes/create/",
@@ -134,7 +173,7 @@ cartaoRouter.post("/cartoes/create/", (req: Request, res: Response) => {
     addFlash(req, "danger", "Corrija os erros do cartão antes de salvar.");
     res.status(400).render(
       "cartao/cartao_list",
-      buildCartaoContext({ formValues: parsed.values, formErrors: parsed.errors })
+      buildCartaoContext({ formValues: parsed.values, formErrors: parsed.errors, formVisible: true })
     );
     return;
   }
@@ -149,7 +188,7 @@ cartaoRouter.get("/cartoes/:id/edit/", (req: Request, res: Response) => {
     res.status(404).send("Cartão não encontrado.");
     return;
   }
-  res.render("cartao/cartao_list", buildCartaoContext({ editingCartao: cartao }));
+  res.render("cartao/cartao_list", buildCartaoContext({ editingCartao: cartao, formVisible: true }));
 });
 
 cartaoRouter.post("/cartoes/:id/edit/", (req: Request, res: Response) => {
@@ -168,6 +207,7 @@ cartaoRouter.post("/cartoes/:id/edit/", (req: Request, res: Response) => {
         formValues: parsed.values,
         formErrors: parsed.errors,
         editingCartao: cartao,
+        formVisible: true,
       })
     );
     return;
@@ -192,7 +232,11 @@ cartaoRouter.post("/cartoes/:id/delete/", (req: Request, res: Response) => {
 cartaoRouter.get("/faturas/", (req: Request, res: Response) => {
   const cartoes = [...store.cartoes].sort((a, b) => a.nome_apelido.localeCompare(b.nome_apelido, "pt-BR"));
   const competencias = store.competenciasDisponiveis();
+  const hasExplicitCartao = typeof req.query.cartao !== "undefined";
   let selectedCartao = String(req.query.cartao ?? "").trim();
+  if (!hasExplicitCartao && cartoes.length > 0) {
+    selectedCartao = String(cartoes[0].id);
+  }
   const selectedCompetencia = String(req.query.competencia ?? competenciaPadrao()).trim();
 
   let selectedCard: Cartao | null = null;
@@ -360,6 +404,7 @@ function buildGastoContext(
     formErrors?: FormErrors;
     editingGasto?: EnrichedGasto | null;
     formVisible?: boolean;
+    returnTo?: string;
   }
 ) {
   const editingGasto = opts?.editingGasto ?? null;
@@ -436,8 +481,11 @@ function buildGastoContext(
 
   const pageObj = paginate(gastos, rawPage, 10);
   const totalGastos = round2(pageObj.items.reduce((sum, g) => sum + g.valor_total, 0));
+  const totalFilteredValor = round2(gastos.reduce((sum, g) => sum + g.valor_total, 0));
   const limiteTotal = round2(store.cartoes.reduce((sum, c) => sum + c.limite_total, 0));
   const limiteUtilizado = round2(store.gastos.reduce((sum, g) => sum + g.valor_total, 0));
+  const limiteUsoPct =
+    limiteTotal > 0 ? Math.min(100, Math.round((limiteUtilizado / limiteTotal) * 100)) : 0;
 
   const sortLinks: Record<string, string> = {};
   for (const col of SORTABLE_COLUMNS) {
@@ -503,10 +551,43 @@ function buildGastoContext(
     })),
   };
 
+  const currentQuery = buildQueryString({
+    q: searchQuery,
+    cartao: selectedCartao,
+    categoria: selectedCategoria,
+    competencia: selectedCompetencia,
+    sort: sortBy !== DEFAULT_SORT_BY ? sortBy : "",
+    dir: sortDirection !== DEFAULT_SORT_DIRECTION ? sortDirection : "",
+    page: pageObj.number > 1 ? pageObj.number : "",
+  });
+  const computedReturnUrl = currentQuery ? `/cartao/gastos/?${currentQuery}` : "/cartao/gastos/";
+  const currentGastosUrl = opts?.returnTo ? safeReturnPath(opts.returnTo, computedReturnUrl) : computedReturnUrl;
+  const editQuerySuffix = currentQuery ? `?${currentQuery}` : "";
+  const hasActiveFilters = Boolean(searchQuery || selectedCartao || selectedCategoria || selectedCompetencia);
+
+  const rawImportTaskId = Number(req.query.import_task ?? 0);
+  const activeImportTask =
+    Number.isInteger(rawImportTaskId) && rawImportTaskId > 0
+      ? taskRunner.getTask(rawImportTaskId) ?? null
+      : null;
+  const activeAI = configStore.getActiveAI();
+
   return {
     title: "Gastos do cartão",
     gastos: pageObj.items,
     page_obj: pageObj,
+    total_filtered_count: gastos.length,
+    total_filtered_valor: totalFilteredValor,
+    has_active_filters: hasActiveFilters,
+    current_gastos_url: currentGastosUrl,
+    edit_query_suffix: editQuerySuffix,
+    active_import_task: activeImportTask,
+    active_ai: {
+      provider: activeAI.provider,
+      provider_label: AI_PROVIDERS[activeAI.provider].label,
+      model: activeAI.model,
+      key_configured: configStore.getProviderSecretStatus(activeAI.provider).configured,
+    },
     editing_gasto: editingGasto,
     form_visible: formVisible,
     form_values: opts?.formValues ?? defaultGastoFormValues(editingGasto),
@@ -522,6 +603,7 @@ function buildGastoContext(
     total_gastos: totalGastos,
     limite_total: limiteTotal,
     limite_utilizado: limiteUtilizado,
+    limite_uso_pct: limiteUsoPct,
     search_query: searchQuery,
     sort_by: sortBy,
     sort_direction: sortDirection,
@@ -535,6 +617,7 @@ cartaoRouter.get("/gastos/", (req: Request, res: Response) => {
 });
 
 cartaoRouter.post("/gastos/create/", (req: Request, res: Response) => {
+  const returnTo = safeReturnPath(req.body.return_to, "/cartao/gastos/");
   const parsed = parseGastoForm(req.body);
   if (!parsed.cleaned) {
     addFlash(req, "danger", "Corrija os erros do gasto antes de salvar.");
@@ -544,29 +627,88 @@ cartaoRouter.post("/gastos/create/", (req: Request, res: Response) => {
         formValues: parsed.values,
         formErrors: parsed.errors,
         formVisible: true,
+        returnTo,
       })
     );
     return;
   }
   const gasto = store.createGasto(parsed.cleaned);
   addFlash(req, "success", `Gasto '${gasto.descricao}' criado com sucesso.`);
-  res.redirect("/cartao/gastos/");
+  res.redirect(returnTo);
 });
 
-cartaoRouter.post("/gastos/import/", upload.single("pdf_file"), (req: Request, res: Response) => {
-  const file = req.file;
-  const cartaoId = Number(req.body.cartao);
-  if (!file || !file.originalname.toLowerCase().endsWith(".pdf") || !store.cartoes.some((c) => c.id === cartaoId)) {
-    addFlash(req, "danger", "Selecione um cartão e envie um arquivo PDF válido.");
-    res.redirect("/cartao/gastos/");
-    return;
-  }
-  addFlash(
-    req,
-    "warning",
-    "Importação automática de PDF via IA ainda não configurada neste ambiente Node.js."
-  );
-  res.redirect("/cartao/gastos/");
+cartaoRouter.post("/gastos/import/", (req: Request, res: Response) => {
+  upload.single("pdf_file")(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      addFlash(req, "danger", "Arquivo inválido ou maior que o limite permitido de 15 MB.");
+      res.redirect("/cartao/gastos/");
+      return;
+    }
+
+    const file = req.file;
+    const cartaoId = Number(req.body.cartao);
+    const targetCard = store.cartoes.find((c) => c.id === cartaoId);
+    const isPdfName = Boolean(file?.originalname.toLowerCase().endsWith(".pdf"));
+    const hasPdfMagic = Boolean(file && file.buffer.subarray(0, 5).toString("ascii") === "%PDF-");
+
+    if (!file || !targetCard || (!isPdfName && file.mimetype !== "application/pdf") || !hasPdfMagic) {
+      addFlash(req, "danger", "Selecione um cartão e envie um arquivo PDF válido.");
+      res.redirect("/cartao/gastos/");
+      return;
+    }
+
+    const activeAI = configStore.getActiveAI();
+    const pdfBuffer = Buffer.from(file.buffer);
+    const filename = file.originalname;
+
+    const task = await taskRunner.enqueue({
+      kind: "pdf_import",
+      title: `${targetCard.nome_apelido} · ${filename}`,
+      provider: activeAI.provider,
+      model: activeAI.model,
+      handler: async () => {
+        const extracted = await extractCreditCardInvoiceFromPdf({
+          pdfBuffer,
+          filename,
+          categories: store.categories,
+        });
+
+        for (const item of extracted.items) {
+          store.createGasto({
+            cartao_id: targetCard.id,
+            categoria_id: item.categoria_id,
+            cost_center_id: null,
+            data_compra: item.data_compra,
+            descricao: item.descricao,
+            valor_total: item.valor_total,
+            parcela_atual: item.parcela_atual,
+            total_parcelas: item.total_parcelas,
+            observacao: item.observacao,
+          });
+        }
+
+        const n = extracted.items.length;
+        return {
+          summary: `${n} ${n === 1 ? "gasto importado" : "gastos importados"} para ${targetCard.nome_apelido} via ${AI_PROVIDERS[extracted.provider].label} (${extracted.model}).`,
+          resultCount: n,
+        };
+      },
+    });
+
+    if (task.status === "failed") {
+      addFlash(req, "danger", task.error || "Não foi possível importar a fatura PDF.");
+    } else if (task.status === "succeeded") {
+      addFlash(req, "success", task.summary);
+    } else {
+      addFlash(
+        req,
+        "info",
+        `Importação de '${filename}' enfileirada em segundo plano (${AI_PROVIDERS[activeAI.provider].label}).`
+      );
+    }
+
+    res.redirect(`/cartao/gastos/?import_task=${task.id}`);
+  });
 });
 
 cartaoRouter.get("/gastos/:id/edit/", (req: Request, res: Response) => {
@@ -587,6 +729,7 @@ cartaoRouter.post("/gastos/:id/edit/", (req: Request, res: Response) => {
     return;
   }
   const editingGasto = store.enrichGasto(raw);
+  const returnTo = safeReturnPath(req.body.return_to, "/cartao/gastos/");
   const parsed = parseGastoForm(req.body);
   if (!parsed.cleaned) {
     addFlash(req, "danger", "Corrija os erros do gasto antes de salvar.");
@@ -597,13 +740,14 @@ cartaoRouter.post("/gastos/:id/edit/", (req: Request, res: Response) => {
         formErrors: parsed.errors,
         editingGasto,
         formVisible: true,
+        returnTo,
       })
     );
     return;
   }
   const updated = store.updateGasto(id, parsed.cleaned);
   addFlash(req, "success", `Gasto '${updated?.descricao}' atualizado.`);
-  res.redirect("/cartao/gastos/");
+  res.redirect(returnTo);
 });
 
 cartaoRouter.post("/gastos/:id/delete/", (req: Request, res: Response) => {
@@ -612,5 +756,6 @@ cartaoRouter.post("/gastos/:id/delete/", (req: Request, res: Response) => {
     return;
   }
   addFlash(req, "success", "Gasto removido.");
-  res.redirect("/cartao/gastos/");
+  const returnTo = safeReturnPath(req.body.return_to, "/cartao/gastos/");
+  res.redirect(returnTo);
 });

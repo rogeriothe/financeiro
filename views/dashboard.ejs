@@ -1,135 +1,205 @@
 <%- include("partials/header", { title: "Dashboard" }) %>
 
-  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+<div class="mb-5">
+  <!-- Cabeçalho e filtro -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
     <div>
-      <h1 class="h3 mb-1">Dashboard financeiro</h1>
-      <p class="text-muted mb-0">Recebido e pago por mês com filtro por centro de custo.</p>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Dashboard financeiro</h1>
+      <div class="small text-muted">Fluxo realizado mês a mês nos últimos 12 meses</div>
     </div>
-    <form method="get" action="/" class="d-flex gap-2 align-items-end">
-      <div>
-        <label class="form-label small text-muted mb-1" for="id_cost_center">Centro de custo</label>
-        <select id="id_cost_center" name="cost_center" class="form-select">
-          <option value="">Todos</option>
-          <% for (const cost_center of cost_centers) { %>
-            <option value="<%= cost_center.id %>" <%= selected_cost_center === String(cost_center.id) ? "selected" : "" %>>
-              <%= cost_center.description %>
-            </option>
-          <% } %>
-        </select>
-      </div>
-      <button type="submit" class="btn btn-primary">Filtrar</button>
+
+    <form method="get" action="/dashboard/" class="d-flex flex-wrap align-items-center gap-2">
+      <label class="small text-muted mb-0" for="id_cost_center">Centro de custo:</label>
+      <select
+        id="id_cost_center"
+        name="cost_center"
+        class="form-select form-select-sm"
+        style="width: auto; min-width: 190px;"
+        onchange="this.form.submit()"
+      >
+        <option value="">Todos os centros</option>
+        <% for (const cost_center of cost_centers) { %>
+          <option value="<%= cost_center.id %>" <%= selected_cost_center === String(cost_center.id) ? "selected" : "" %>>
+            <%= cost_center.description %>
+          </option>
+        <% } %>
+      </select>
+      <% if (selected_cost_center) { %>
+        <a href="/dashboard/" class="btn btn-link btn-sm text-decoration-none text-muted px-1">Limpar</a>
+      <% } %>
     </form>
   </div>
 
+  <!-- 3 KPIs consolidados -->
   <div class="row g-3 mb-4">
-    <div class="col-md-6">
-      <div class="card shadow-sm dashboard-stat-card border-0">
-        <div class="card-body">
-          <small class="text-muted d-block mb-2">Total recebido no período</small>
-          <div class="display-6 text-success">R$ <%= formatCurrency(total_received, true) %></div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-arrow-up-right text-success me-1"></i>Total recebido
         </div>
+        <div class="inv-kpi-value text-success tabular-nums">
+          R$ <%= formatCurrency(total_received, true) %>
+        </div>
+        <div class="inv-kpi-sub">Lançamentos liquidados nos últimos 12 meses</div>
       </div>
     </div>
-    <div class="col-md-6">
-      <div class="card shadow-sm dashboard-stat-card border-0">
-        <div class="card-body">
-          <small class="text-muted d-block mb-2">Total pago no período</small>
-          <div class="display-6 text-danger">R$ <%= formatCurrency(total_paid, true) %></div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-arrow-down-right text-danger me-1"></i>Total pago
+        </div>
+        <div class="inv-kpi-value text-danger tabular-nums">
+          R$ <%= formatCurrency(total_paid, true) %>
+        </div>
+        <div class="inv-kpi-sub">Saídas liquidadas nos últimos 12 meses</div>
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-wallet2 text-secondary me-1"></i>Saldo do período
+        </div>
+        <div class="inv-kpi-value tabular-nums <%= net_balance >= 0 ? 'text-success' : 'text-danger' %>">
+          R$ <%= net_balance >= 0 ? "+" : "-" %><%= formatCurrency(Math.abs(net_balance), true) %>
+        </div>
+        <div class="inv-kpi-sub">
+          <%= net_balance > 0 ? "Resultado positivo no período" : net_balance < 0 ? "Resultado negativo no período" : "Receitas e despesas equilibradas" %>
         </div>
       </div>
     </div>
   </div>
 
-  <div class="card shadow-sm border-0 dashboard-chart-card mb-4">
-    <div class="card-header bg-transparent border-0 pt-4 px-4">
-      <h2 class="h5 mb-1">Recebido x pago mês a mês</h2>
-      <p class="text-muted mb-0">Baseado em lançamentos liquidados usando a data de pagamento.</p>
-    </div>
-    <div class="card-body px-4 pb-4">
-      <div class="chart-wrapper">
-        <canvas id="cashflow-chart"></canvas>
+  <!-- Gráfico mensal -->
+  <div class="inv-surface p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <div>
+        <h2 class="h6 fw-bold mb-0">Recebido x pago mês a mês</h2>
+        <div class="small text-muted">Baseado na data de pagamento dos lançamentos liquidados</div>
       </div>
+    </div>
+    <div class="chart-wrapper">
+      <canvas id="cashflow-chart"></canvas>
     </div>
   </div>
 
-  <div class="card shadow-sm border-0 mb-5">
-    <div class="card-header bg-transparent">
-      <h2 class="h5 mb-0">Resumo mensal</h2>
+  <!-- Resumo mensal -->
+  <div class="inv-surface overflow-hidden">
+    <div class="px-3 py-3 border-bottom d-flex align-items-center justify-content-between">
+      <h2 class="h6 fw-bold mb-0">Resumo mensal</h2>
+      <span class="small text-muted tabular-nums">12 meses</span>
     </div>
     <div class="table-responsive">
-      <table class="table align-middle mb-0">
+      <table class="table table-hover align-middle mb-0 entries-table-balanced">
         <thead>
           <tr>
             <th>Mês</th>
-            <th>Recebido</th>
-            <th>Pago</th>
+            <th class="text-end">Recebido</th>
+            <th class="text-end">Pago</th>
+            <th class="text-end">Saldo do mês</th>
           </tr>
         </thead>
         <tbody>
           <% for (const row of chart_rows) { %>
             <tr>
-              <td><%= row.label %></td>
-              <td class="text-success">R$ <%= formatCurrency(row.recebido, true) %></td>
-              <td class="text-danger">R$ <%= formatCurrency(row.pago, true) %></td>
+              <td class="fw-medium tabular-nums"><%= row.label %></td>
+              <td class="text-end tabular-nums text-success">
+                R$ <%= formatCurrency(row.recebido, true) %>
+              </td>
+              <td class="text-end tabular-nums text-danger">
+                R$ <%= formatCurrency(row.pago, true) %>
+              </td>
+              <td class="text-end tabular-nums fw-semibold <%= row.saldo > 0 ? 'text-success' : row.saldo < 0 ? 'text-danger' : 'text-muted' %>">
+                <%= row.saldo > 0 ? "+" : row.saldo < 0 ? "-" : "" %>R$ <%= formatCurrency(Math.abs(row.saldo), true) %>
+              </td>
             </tr>
           <% } %>
         </tbody>
       </table>
     </div>
   </div>
+</div>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-  <script>
-    (function () {
-      const canvas = document.getElementById("cashflow-chart");
-      if (!canvas || typeof Chart === "undefined") {
-        return;
-      }
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const canvas = document.getElementById("cashflow-chart");
+    if (!canvas || typeof Chart === "undefined") {
+      return;
+    }
 
-      new Chart(canvas, {
-        type: "bar",
-        data: {
-          labels: <%- chart_labels_json %>,
-          datasets: [
-            {
-              label: "Recebido",
-              data: <%- received_data_json %>,
-              backgroundColor: "rgba(31, 166, 91, 0.85)",
-              borderRadius: 10,
-            },
-            {
-              label: "Pago",
-              data: <%- paid_data_json %>,
-              backgroundColor: "rgba(214, 63, 63, 0.85)",
-              borderRadius: 10,
-            }
-          ]
+    const fmtBRL = (val) =>
+      "R$ " + Number(val || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: <%- chart_labels_json %>,
+        datasets: [
+          {
+            label: "Recebido",
+            data: <%- received_data_json %>,
+            backgroundColor: "rgba(21, 128, 61, 0.85)",
+            borderRadius: 6,
+            maxBarThickness: 28,
+          },
+          {
+            label: "Pago",
+            data: <%- paid_data_json %>,
+            backgroundColor: "rgba(185, 28, 28, 0.82)",
+            borderRadius: 6,
+            maxBarThickness: 28,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: {
+          mode: "index",
+          intersect: false,
         },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          interaction: {
-            mode: "index",
-            intersect: false
-          },
-          plugins: {
-            legend: {
-              position: "bottom"
-            }
-          },
-          scales: {
-            x: {
-              grid: {
-                display: false
-              }
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: {
+              usePointStyle: true,
+              boxWidth: 8,
+              padding: 16,
             },
-            y: {
-              beginAtZero: true
-            }
-          }
-        }
-      });
-    })();
-  </script>
+          },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                return ctx.dataset.label + ": " + fmtBRL(ctx.parsed.y);
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: {
+              display: false,
+            },
+            ticks: {
+              color: "#64748b",
+            },
+          },
+          y: {
+            beginAtZero: true,
+            grid: {
+              color: "#eef2f6",
+            },
+            ticks: {
+              color: "#64748b",
+              callback: function (value) {
+                return "R$ " + Number(value).toLocaleString("pt-BR");
+              },
+            },
+          },
+        },
+      },
+    });
+  })();
+</script>
 
 <%- include("partials/footer") %>

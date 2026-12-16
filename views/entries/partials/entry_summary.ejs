@@ -1,68 +1,76 @@
 <div class="row g-3">
-  <div class="col-sm-6 col-xl-2">
-    <div class="card border-success-subtle">
-      <div class="card-body text-success">
-        <h6 class="text-uppercase small fw-semibold">Receitas previstas</h6>
-        <p class="fs-4 mb-0">R$ <%= formatCurrency(receitas_previstas) %></p>
+  <div class="col-12 col-lg-4">
+    <div class="entry-summary-card">
+      <div class="entry-summary-header">
+        <span class="entry-summary-label">
+          <i class="bi bi-arrow-up-right text-success me-1"></i>Receitas
+        </span>
+        <span class="entry-summary-pct text-success tabular-nums"><%= receitas_pct %>% recebido</span>
+      </div>
+      <div class="entry-summary-main text-success tabular-nums">
+        R$ <%= formatCurrency(receitas_realizadas) %>
+      </div>
+      <div class="entry-summary-sub tabular-nums">
+        <span>Realizado</span>
+        <span>Previsto: <strong class="text-dark">R$ <%= formatCurrency(receitas_previstas) %></strong></span>
+      </div>
+      <div class="entry-progress mt-2" role="progressbar" aria-valuenow="<%= receitas_pct %>" aria-valuemin="0" aria-valuemax="100" aria-label="Percentual de receitas recebidas">
+        <div class="entry-progress-bar entry-progress-bar-success" style="width: <%= receitas_pct %>%;"></div>
       </div>
     </div>
   </div>
-  <div class="col-sm-6 col-xl-2">
-    <div class="card border-success-subtle">
-      <div class="card-body text-success">
-        <h6 class="text-uppercase small fw-semibold">Receitas realizadas</h6>
-        <p class="fs-4 mb-0">R$ <%= formatCurrency(receitas_realizadas) %></p>
+
+  <div class="col-12 col-lg-4">
+    <div class="entry-summary-card">
+      <div class="entry-summary-header">
+        <span class="entry-summary-label">
+          <i class="bi bi-arrow-down-right text-danger me-1"></i>Despesas
+        </span>
+        <span class="entry-summary-pct text-danger tabular-nums"><%= despesas_pct %>% pago</span>
+      </div>
+      <div class="entry-summary-main text-danger tabular-nums">
+        R$ <%= formatCurrency(despesas_realizadas) %>
+      </div>
+      <div class="entry-summary-sub tabular-nums">
+        <span>Realizado</span>
+        <span>Previsto: <strong class="text-dark">R$ <%= formatCurrency(despesas_previstas) %></strong></span>
+      </div>
+      <div class="entry-progress mt-2" role="progressbar" aria-valuenow="<%= despesas_pct %>" aria-valuemin="0" aria-valuemax="100" aria-label="Percentual de despesas pagas">
+        <div class="entry-progress-bar entry-progress-bar-danger" style="width: <%= despesas_pct %>%;"></div>
       </div>
     </div>
   </div>
-  <div class="col-sm-6 col-xl-2">
-    <div class="card border-danger-subtle">
-      <div class="card-body text-danger">
-        <h6 class="text-uppercase small fw-semibold">Despesas previstas</h6>
-        <p class="fs-4 mb-0">R$ <%= formatCurrency(despesas_previstas) %></p>
+
+  <div class="col-12 col-lg-4">
+    <div class="entry-summary-card">
+      <div class="entry-summary-header">
+        <span class="entry-summary-label">
+          <i class="bi bi-wallet2 text-secondary me-1"></i>Resultado
+        </span>
+        <span class="entry-summary-pct <%= resultado_realizado >= 0 ? 'text-success' : 'text-danger' %>">
+          <%= resultado_realizado > 0 ? "Superávit" : resultado_realizado < 0 ? "Déficit" : "Equilibrado" %>
+        </span>
+      </div>
+      <div class="entry-summary-main tabular-nums <%= resultado_realizado >= 0 ? 'text-success' : 'text-danger' %>">
+        R$ <%= resultado_realizado >= 0 ? "+" : "-" %><%= formatCurrency(Math.abs(resultado_realizado)) %>
+      </div>
+      <div class="entry-summary-sub tabular-nums">
+        <span>Saldo realizado</span>
+        <span>
+          Previsto:
+          <strong class="<%= resultado_previsto >= 0 ? 'text-success' : 'text-danger' %>">
+            R$ <%= resultado_previsto >= 0 ? "+" : "-" %><%= formatCurrency(Math.abs(resultado_previsto)) %>
+          </strong>
+        </span>
+      </div>
+      <div class="entry-summary-footnote tabular-nums mt-2">
+        <% const diffResultado = Math.round((resultado_previsto - resultado_realizado) * 100) / 100; %>
+        <% if (diffResultado === 0) { %>
+          Totalmente alinhado ao previsto
+        <% } else { %>
+          Em aberto no período: <%= diffResultado > 0 ? "+" : "-" %>R$ <%= formatCurrency(Math.abs(diffResultado)) %>
+        <% } %>
       </div>
     </div>
-  </div>
-  <div class="col-sm-6 col-xl-2">
-    <div class="card border-danger-subtle">
-      <div class="card-body text-danger">
-        <h6 class="text-uppercase small fw-semibold">Despesas realizadas</h6>
-        <p class="fs-4 mb-0">R$ <%= formatCurrency(despesas_realizadas) %></p>
-      </div>
-    </div>
-  </div>
-  <div class="col-sm-6 col-xl-2">
-    <% if (resultado_previsto >= 0) { %>
-      <div class="card border-success-subtle">
-        <div class="card-body text-success">
-          <h6 class="text-uppercase small fw-semibold">Resultado previsto</h6>
-          <p class="fs-4 mb-0">R$ +<%= formatCurrency(resultado_previsto) %></p>
-        </div>
-      </div>
-    <% } else { %>
-      <div class="card border-danger-subtle">
-        <div class="card-body text-danger">
-          <h6 class="text-uppercase small fw-semibold">Resultado previsto</h6>
-          <p class="fs-4 mb-0">R$ -<%= formatCurrency(Math.abs(resultado_previsto)) %></p>
-        </div>
-      </div>
-    <% } %>
-  </div>
-  <div class="col-sm-6 col-xl-2">
-    <% if (resultado_realizado >= 0) { %>
-      <div class="card border-success-subtle">
-        <div class="card-body text-success">
-          <h6 class="text-uppercase small fw-semibold">Resultado realizado</h6>
-          <p class="fs-4 mb-0">R$ +<%= formatCurrency(resultado_realizado) %></p>
-        </div>
-      </div>
-    <% } else { %>
-      <div class="card border-danger-subtle">
-        <div class="card-body text-danger">
-          <h6 class="text-uppercase small fw-semibold">Resultado realizado</h6>
-          <p class="fs-4 mb-0">R$ -<%= formatCurrency(Math.abs(resultado_realizado)) %></p>
-        </div>
-      </div>
-    <% } %>
   </div>
 </div>

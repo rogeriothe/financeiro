@@ -1,9 +1,14 @@
-<form method="post" action="<%= form_action %>" enctype="multipart/form-data" novalidate>
+<form method="post" action="<%= form_action %>" enctype="multipart/form-data" id="entry-main-form" novalidate>
+  <input type="hidden" name="return_to" value="<%= current_entries_url %>" />
   <%- include("entry_form_fields") %>
-  <div class="d-flex gap-2">
-    <button type="submit" class="btn btn-primary">
-      <%= editing_entry ? "Atualizar" : "Salvar" %>
+  <div class="d-flex align-items-center gap-2 pt-3 mt-2 border-top">
+    <button type="submit" class="btn btn-primary flex-grow-1" id="entry-form-submit-btn">
+      <i class="bi bi-check2 me-1"></i><%= editing_entry ? "Atualizar lançamento" : "Salvar lançamento" %>
     </button>
-    <a class="btn btn-outline-secondary" href="/entries/">Cancelar</a>
+    <% if (editing_entry) { %>
+      <a class="btn btn-outline-secondary" href="<%= current_entries_url %>">Cancelar</a>
+    <% } else { %>
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="offcanvas">Cancelar</button>
+    <% } %>
   </div>
 </form>

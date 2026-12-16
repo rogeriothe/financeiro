@@ -1,0 +1,697 @@
+<%- include("../partials/header", { title: "Investimentos" }) %>
+
+  <!-- Header & Actions -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h3 mb-1 fw-semibold">Controle de investimentos</h1>
+      <p class="text-muted mb-0">Acompanhe aportes, resgates, rendimentos e a distribuição da sua carteira.</p>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <form method="get" action="/investimentos/" class="d-flex align-items-center gap-2">
+        <% if (selected_kind !== "all") { %>
+          <input type="hidden" name="operacao" value="<%= selected_kind %>" />
+        <% } %>
+        <% if (search_query) { %>
+          <input type="hidden" name="q" value="<%= search_query %>" />
+        <% } %>
+        <select
+          name="tipo"
+          class="form-select form-select-sm"
+          style="width: auto; min-width: 210px;"
+          aria-label="Filtrar por tipo de investimento"
+          onchange="this.form.submit()"
+        >
+          <option value="">Todos os investimentos</option>
+          <% for (const item of summaries) { %>
+            <option value="<%= item.id %>" <%= selected_type === String(item.id) ? "selected" : "" %>>
+              <%= item.name %>
+            </option>
+          <% } %>
+        </select>
+      </form>
+      <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-medium" onclick="openCreateTypeModal()">
+        <i class="bi bi-folder-plus me-1"></i>Novo tipo
+      </button>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm px-3 fw-medium"
+        onclick="openCreateMovementModal('<%= selected_type %>')"
+        <%= summaries.length === 0 ? "disabled" : "" %>
+      >
+        <i class="bi bi-plus-lg me-1"></i>Nova movimentação
+      </button>
+    </div>
+  </div>
+
+  <!-- Summary KPI Row -->
+  <div class="row g-3 mb-4">
+    <div class="col-sm-6 col-xl-3">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">Total investido (líquido)</div>
+        <div class="inv-kpi-value text-dark">R$ <%= formatCurrency(total_capital_liquido, true) %></div>
+        <div class="inv-kpi-sub">
+          Aportes R$ <%= formatCurrency(total_aportado, true) %> · Resgates R$ <%= formatCurrency(total_resgatado, true) %>
+        </div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">Rendimentos acumulados</div>
+        <div class="inv-kpi-value <%= total_rendimentos >= 0 ? 'text-success' : 'text-danger' %>">
+          <%= total_rendimentos >= 0 ? "+" : "-" %> R$ <%= formatCurrency(Math.abs(total_rendimentos), true) %>
+        </div>
+        <div class="inv-kpi-sub">Resultado direto em reais no período</div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">Saldo atual</div>
+        <div class="inv-kpi-value text-primary">R$ <%= formatCurrency(saldo_total, true) %></div>
+        <div class="inv-kpi-sub">Capital líquido + rendimentos acumulados</div>
+      </div>
+    </div>
+    <div class="col-sm-6 col-xl-3">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">Rentabilidade acumulada</div>
+        <div class="inv-kpi-value <%= rentabilidade_geral_pct >= 0 ? 'text-success' : 'text-danger' %>">
+          <%= rentabilidade_geral_pct >= 0 ? "+" : "" %><%= formatCurrency(rentabilidade_geral_pct) %>%
+        </div>
+        <div class="inv-kpi-sub">Sobre o total aportado</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts Row: Evolution + Distribution -->
+  <div class="row g-4 mb-4 align-items-stretch">
+    <div class="col-lg-8">
+      <div class="inv-surface p-4 h-100 d-flex flex-column">
+        <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2 mb-3">
+          <div>
+            <h2 class="h5 mb-1 fw-semibold">Evolução patrimonial</h2>
+            <p class="text-muted small mb-0">Comparativo mensal entre capital aplicado e patrimônio total com rendimentos.</p>
+          </div>
+          <% if (selected_type) { %>
+            <a href="/investimentos/" class="small text-decoration-none">Ver carteira completa</a>
+          <% } %>
+        </div>
+        <div class="inv-chart-wrapper flex-grow-1">
+          <canvas id="investment-evolution-chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="inv-surface p-4 h-100 d-flex flex-column">
+        <div class="mb-3">
+          <h2 class="h5 mb-1 fw-semibold">Distribuição por tipo</h2>
+          <p class="text-muted small mb-0">Participação sobre o saldo positivo da carteira.</p>
+        </div>
+        <% if (distribution_items.length > 0) { %>
+          <div class="inv-doughnut-wrapper mb-3">
+            <canvas id="investment-distribution-chart"></canvas>
+          </div>
+          <div class="d-flex flex-column gap-2 mt-auto pt-2 border-top">
+            <% for (const item of distribution_items) { %>
+              <div class="d-flex align-items-center justify-content-between gap-2 small">
+                <div class="d-flex align-items-center gap-2 text-truncate">
+                  <span class="inv-dist-swatch" style="background: <%= item.color %>;"></span>
+                  <span class="text-truncate fw-medium"><%= item.name %></span>
+                </div>
+                <div class="text-nowrap tabular-nums text-muted">
+                  <strong class="text-dark">R$ <%= formatCurrency(item.saldo, true) %></strong>
+                  <span aria-hidden="true">·</span>
+                  <%= formatCurrency(item.pct) %>%
+                </div>
+              </div>
+            <% } %>
+          </div>
+        <% } else { %>
+          <div class="text-center text-muted my-auto py-4 small">
+            Registre aportes positivos para visualizar a distribuição por tipo.
+          </div>
+        <% } %>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portfolio Table by Investment Type -->
+  <div class="inv-surface mb-4 overflow-hidden">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 px-4 py-3 border-bottom">
+      <div>
+        <h2 class="h5 mb-0 fw-semibold">Carteira por tipo de investimento</h2>
+      </div>
+      <span class="text-muted small tabular-nums">
+        <%= summaries.length %> <%= summaries.length === 1 ? "tipo cadastrado" : "tipos cadastrados" %>
+      </span>
+    </div>
+
+    <% if (summaries.length > 0) { %>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead class="table-light">
+            <tr>
+              <th>Investimento</th>
+              <th class="text-end">Aportado</th>
+              <th class="text-end">Resgatado</th>
+              <th class="text-end">Rendimentos</th>
+              <th class="text-end">Saldo atual</th>
+              <th class="text-end">Rentabilidade</th>
+              <th class="text-end" style="width: 155px;">Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            <% for (const item of summaries) { %>
+              <tr class="<%= selected_type === String(item.id) ? 'table-primary' : '' %>">
+                <td>
+                  <div class="fw-semibold">
+                    <a
+                      href="/investimentos/?tipo=<%= item.id %>"
+                      class="text-decoration-none text-dark"
+                      title="Filtrar movimentações deste investimento"
+                    >
+                      <%= item.name %>
+                    </a>
+                  </div>
+                  <% if (item.description) { %>
+                    <div class="small text-muted"><%= item.description %></div>
+                  <% } %>
+                </td>
+                <td class="text-end tabular-nums">R$ <%= formatCurrency(item.total_aportado, true) %></td>
+                <td class="text-end tabular-nums">R$ <%= formatCurrency(item.total_resgatado, true) %></td>
+                <td class="text-end tabular-nums <%= item.total_rendimentos >= 0 ? 'text-success' : 'text-danger' %>">
+                  <%= item.total_rendimentos >= 0 ? "+" : "-" %> R$ <%= formatCurrency(Math.abs(item.total_rendimentos), true) %>
+                </td>
+                <td class="text-end tabular-nums fw-semibold">R$ <%= formatCurrency(item.saldo_atual, true) %></td>
+                <td class="text-end tabular-nums <%= item.rentabilidade_pct >= 0 ? 'text-success' : 'text-danger' %>">
+                  <%= item.rentabilidade_pct >= 0 ? "+" : "" %><%= formatCurrency(item.rentabilidade_pct) %>%
+                </td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <button
+                      type="button"
+                      class="btn btn-outline-primary btn-sm"
+                      title="Nova movimentação"
+                      aria-label="Nova movimentação em <%= item.name %>"
+                      onclick="openCreateMovementModal('<%= item.id %>')"
+                    >
+                      <i class="bi bi-plus-lg"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-outline-secondary btn-sm"
+                      title="Editar tipo"
+                      aria-label="Editar <%= item.name %>"
+                      onclick="openEditTypeModal(<%= item.id %>)"
+                    >
+                      <i class="bi bi-pencil-square"></i>
+                    </button>
+                    <form method="post" action="/investimentos/tipos/<%= item.id %>/delete/" class="d-inline">
+                      <input type="hidden" name="return_to" value="<%= current_url %>" />
+                      <button
+                        type="submit"
+                        class="btn btn-outline-danger btn-sm"
+                        title="Excluir tipo"
+                        aria-label="Excluir <%= item.name %>"
+                        onclick="return confirm('Deseja remover este tipo de investimento?');"
+                      >
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <% } %>
+          </tbody>
+        </table>
+      </div>
+    <% } else { %>
+      <div class="text-center py-5 px-4">
+        <p class="text-muted mb-3">Nenhum tipo de investimento cadastrado ainda.</p>
+        <button type="button" class="btn btn-primary btn-sm px-3" onclick="openCreateTypeModal()">
+          <i class="bi bi-folder-plus me-1"></i>Cadastrar primeiro investimento
+        </button>
+      </div>
+    <% } %>
+  </div>
+
+  <!-- Movements Ledger -->
+  <div class="inv-surface mb-5 overflow-hidden">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 px-4 py-3 border-bottom">
+      <div>
+        <h2 class="h5 mb-0 fw-semibold">Extrato de movimentações</h2>
+        <div class="small text-muted tabular-nums">
+          <%= total_movements_count %> <%= total_movements_count === 1 ? "registro encontrado" : "registros encontrados" %>
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="agenda-segmented" role="group" aria-label="Filtrar por operação">
+          <a href="<%= kind_links.all %>" class="agenda-seg-btn<%= selected_kind === 'all' ? ' active' : '' %>">Todos</a>
+          <a href="<%= kind_links.aporte %>" class="agenda-seg-btn<%= selected_kind === 'aporte' ? ' active' : '' %>">Aportes</a>
+          <a href="<%= kind_links.resgate %>" class="agenda-seg-btn<%= selected_kind === 'resgate' ? ' active' : '' %>">Resgates</a>
+          <a href="<%= kind_links.rendimento %>" class="agenda-seg-btn<%= selected_kind === 'rendimento' ? ' active' : '' %>">Rendimentos</a>
+        </div>
+
+        <form method="get" action="/investimentos/" class="d-flex gap-2">
+          <% if (selected_type) { %>
+            <input type="hidden" name="tipo" value="<%= selected_type %>" />
+          <% } %>
+          <% if (selected_kind !== "all") { %>
+            <input type="hidden" name="operacao" value="<%= selected_kind %>" />
+          <% } %>
+          <input
+            type="search"
+            name="q"
+            class="form-control form-control-sm"
+            placeholder="Buscar observação..."
+            value="<%= search_query %>"
+            style="min-width: 180px;"
+          />
+          <button type="submit" class="btn btn-outline-secondary btn-sm">Filtrar</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="table table-striped align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th style="width: 115px;">Data</th>
+            <th>Investimento</th>
+            <th style="width: 145px;">Operação</th>
+            <th>Observação</th>
+            <th class="text-end" style="width: 145px;">Valor</th>
+            <th class="text-end" style="width: 100px;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (movements && movements.length > 0) { %>
+            <% for (const mov of movements) { %>
+              <tr>
+                <td class="tabular-nums text-nowrap"><%= formatDateBR(mov.date) %></td>
+                <td class="fw-medium"><%= mov.investment_type.name %></td>
+                <td>
+                  <% if (mov.kind === "aporte") { %>
+                    <span class="inv-op-tag inv-op-aporte">
+                      <i class="bi bi-arrow-up-circle-fill"></i> Aporte
+                    </span>
+                  <% } else if (mov.kind === "resgate") { %>
+                    <span class="inv-op-tag inv-op-resgate">
+                      <i class="bi bi-arrow-down-circle-fill"></i> Resgate
+                    </span>
+                  <% } else if (mov.amount >= 0) { %>
+                    <span class="inv-op-tag inv-op-rendimento-pos">
+                      <i class="bi bi-graph-up-arrow"></i> Rendimento
+                    </span>
+                  <% } else { %>
+                    <span class="inv-op-tag inv-op-rendimento-neg">
+                      <i class="bi bi-graph-down-arrow"></i> Rendimento
+                    </span>
+                  <% } %>
+                </td>
+                <td class="text-muted small"><%= mov.notes || "—" %></td>
+                <td class="text-end tabular-nums fw-semibold <%= mov.kind === 'resgate' ? 'text-warning-emphasis' : mov.kind === 'rendimento' ? (mov.amount >= 0 ? 'text-success' : 'text-danger') : 'text-primary' %>">
+                  <% if (mov.kind === "resgate") { %>
+                    - R$ <%= formatCurrency(mov.amount, true) %>
+                  <% } else if (mov.kind === "rendimento" && mov.amount < 0) { %>
+                    - R$ <%= formatCurrency(Math.abs(mov.amount), true) %>
+                  <% } else { %>
+                    + R$ <%= formatCurrency(mov.amount, true) %>
+                  <% } %>
+                </td>
+                <td class="text-end">
+                  <div class="d-inline-flex gap-1">
+                    <button
+                      type="button"
+                      class="btn btn-outline-secondary btn-sm"
+                      title="Editar movimentação"
+                      aria-label="Editar movimentação"
+                      onclick="openEditMovementModal(<%= mov.id %>)"
+                    >
+                      <i class="bi bi-pencil-square"></i>
+                    </button>
+                    <form method="post" action="/investimentos/movs/<%= mov.id %>/delete/" class="d-inline">
+                      <input type="hidden" name="return_to" value="<%= current_url %>" />
+                      <button
+                        type="submit"
+                        class="btn btn-outline-danger btn-sm"
+                        title="Excluir movimentação"
+                        aria-label="Excluir movimentação"
+                        onclick="return confirm('Deseja remover esta movimentação?');"
+                      >
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            <% } %>
+          <% } else { %>
+            <tr>
+              <td colspan="6" class="text-center text-muted py-4">
+                Nenhuma movimentação encontrada para os filtros selecionados.
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+
+    <% if (page_obj && page_obj.numPages > 1) { %>
+      <div class="px-4 py-3 bg-body-tertiary border-top">
+        <nav aria-label="Paginação de movimentações">
+          <ul class="pagination pagination-sm justify-content-end mb-0">
+            <li class="page-item<%= page_obj.number === 1 ? ' disabled' : '' %>">
+              <a class="page-link" href="<%= page_obj.number !== 1 ? '?' + pagination_links.first : '#' %>">Primeiro</a>
+            </li>
+            <li class="page-item<%= !page_obj.hasPrevious ? ' disabled' : '' %>">
+              <a class="page-link" href="<%= page_obj.hasPrevious ? '?' + pagination_links.previous : '#' %>">Anterior</a>
+            </li>
+            <% for (const p of pagination_links.pages) { %>
+              <li class="page-item<%= p.number === page_obj.number ? ' active' : '' %>">
+                <a class="page-link" href="?<%= p.link %>"><%= p.number %></a>
+              </li>
+            <% } %>
+            <li class="page-item<%= !page_obj.hasNext ? ' disabled' : '' %>">
+              <a class="page-link" href="<%= page_obj.hasNext ? '?' + pagination_links.next : '#' %>">Próxima</a>
+            </li>
+            <li class="page-item<%= page_obj.number === page_obj.numPages ? ' disabled' : '' %>">
+              <a class="page-link" href="<%= page_obj.number !== page_obj.numPages ? '?' + pagination_links.last : '#' %>">Última</a>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    <% } %>
+  </div>
+
+  <!-- Modal: Cadastrar / Editar Tipo de Investimento -->
+  <div class="modal fade" id="investmentTypeModal" tabindex="-1" aria-labelledby="investmentTypeModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow">
+        <form method="post" id="investmentTypeForm" action="/investimentos/tipos/create/">
+          <input type="hidden" name="return_to" value="<%= current_url %>" />
+          <div class="modal-header border-bottom">
+            <h5 class="modal-title fw-semibold" id="investmentTypeModalTitle">Novo tipo de investimento</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label" for="inv_type_name">Nome do investimento</label>
+              <input
+                type="text"
+                name="name"
+                id="inv_type_name"
+                class="form-control"
+                placeholder="Ex.: Tesouro Selic 2029, CDB 100% CDI, FIIs"
+                required
+              />
+            </div>
+            <div class="mb-0">
+              <label class="form-label" for="inv_type_description">Descrição</label>
+              <textarea
+                name="description"
+                id="inv_type_description"
+                class="form-control"
+                rows="3"
+                placeholder="Ex.: Reserva de emergência com liquidez diária, taxa ou objetivo..."
+              ></textarea>
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" id="investmentTypeSubmitBtn" class="btn btn-primary btn-sm px-3">Salvar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Cadastrar / Editar Movimentação -->
+  <div class="modal fade" id="investmentMovementModal" tabindex="-1" aria-labelledby="investmentMovementModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow">
+        <form method="post" id="investmentMovementForm" action="/investimentos/movs/create/">
+          <input type="hidden" name="return_to" value="<%= current_url %>" />
+          <div class="modal-header border-bottom">
+            <h5 class="modal-title fw-semibold" id="investmentMovementModalTitle">Nova movimentação</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label" for="mov_investment_type_id">Tipo de investimento</label>
+              <select name="investment_type_id" id="mov_investment_type_id" class="form-select" required>
+                <% for (const item of summaries) { %>
+                  <option value="<%= item.id %>"><%= item.name %></option>
+                <% } %>
+              </select>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label">Operação</label>
+              <div class="btn-group w-100" role="group" aria-label="Tipo de operação">
+                <input type="radio" class="btn-check" name="kind" id="mov_kind_aporte" value="aporte" checked />
+                <label class="btn btn-outline-primary" for="mov_kind_aporte">
+                  <i class="bi bi-arrow-up-circle me-1"></i>Aporte
+                </label>
+
+                <input type="radio" class="btn-check" name="kind" id="mov_kind_rendimento" value="rendimento" />
+                <label class="btn btn-outline-success" for="mov_kind_rendimento">
+                  <i class="bi bi-graph-up-arrow me-1"></i>Rendimento
+                </label>
+
+                <input type="radio" class="btn-check" name="kind" id="mov_kind_resgate" value="resgate" />
+                <label class="btn btn-outline-warning" for="mov_kind_resgate">
+                  <i class="bi bi-arrow-down-circle me-1"></i>Resgate
+                </label>
+              </div>
+            </div>
+
+            <div class="row g-2 mb-3">
+              <div class="col-6">
+                <label class="form-label" for="mov_date">Data</label>
+                <input type="date" name="date" id="mov_date" class="form-control" value="<%= today_iso %>" required />
+              </div>
+              <div class="col-6">
+                <label class="form-label" for="mov_amount">Valor (R$)</label>
+                <input
+                  type="number"
+                  name="amount"
+                  id="mov_amount"
+                  class="form-control"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="0,00"
+                  required
+                />
+              </div>
+            </div>
+            <div class="form-text mb-3 mt-n2" id="mov_amount_help">
+              Informe o valor positivo do aporte realizado.
+            </div>
+
+            <div class="mb-0">
+              <label class="form-label" for="mov_notes">Observação (opcional)</label>
+              <input
+                type="text"
+                name="notes"
+                id="mov_notes"
+                class="form-control"
+                placeholder="Ex.: Aporte mensal, dividendos, juros creditados..."
+              />
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" id="investmentMovementSubmitBtn" class="btn btn-primary btn-sm px-3">Salvar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    const INV_TYPES = <%- types_map_json %>;
+    const INV_MOVEMENTS = <%- movements_map_json %>;
+    const TODAY_ISO = "<%= today_iso %>";
+
+    function formatBRLChart(val) {
+      const num = Number(val || 0);
+      const sign = num < 0 ? "-" : "";
+      const fixed = Math.abs(num).toFixed(2);
+      const parts = fixed.split(".");
+      return sign + "R$ " + parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + parts[1];
+    }
+
+    // Update amount input constraints & helper text based on operation kind
+    function syncMovementAmountHelp() {
+      const selected = document.querySelector('input[name="kind"]:checked')?.value || "aporte";
+      const amountInput = document.getElementById("mov_amount");
+      const helpEl = document.getElementById("mov_amount_help");
+      if (!amountInput || !helpEl) return;
+
+      if (selected === "rendimento") {
+        amountInput.removeAttribute("min");
+        helpEl.textContent = "Informe o rendimento em reais (use valor negativo em caso de desvalorização/perda).";
+      } else if (selected === "resgate") {
+        amountInput.setAttribute("min", "0.01");
+        helpEl.textContent = "Informe o valor positivo resgatado da aplicação.";
+      } else {
+        amountInput.setAttribute("min", "0.01");
+        helpEl.textContent = "Informe o valor positivo do aporte realizado.";
+      }
+    }
+
+    document.querySelectorAll('input[name="kind"]').forEach((radio) => {
+      radio.addEventListener("change", syncMovementAmountHelp);
+    });
+
+    function openCreateTypeModal() {
+      document.getElementById("investmentTypeForm").action = "/investimentos/tipos/create/";
+      document.getElementById("investmentTypeModalTitle").textContent = "Novo tipo de investimento";
+      document.getElementById("investmentTypeSubmitBtn").textContent = "Cadastrar";
+      document.getElementById("inv_type_name").value = "";
+      document.getElementById("inv_type_description").value = "";
+      bootstrap.Modal.getOrCreateInstance(document.getElementById("investmentTypeModal")).show();
+    }
+
+    function openEditTypeModal(typeId) {
+      const item = INV_TYPES[typeId];
+      if (!item) return;
+      document.getElementById("investmentTypeForm").action = "/investimentos/tipos/" + item.id + "/edit/";
+      document.getElementById("investmentTypeModalTitle").textContent = "Editar tipo de investimento";
+      document.getElementById("investmentTypeSubmitBtn").textContent = "Atualizar";
+      document.getElementById("inv_type_name").value = item.name;
+      document.getElementById("inv_type_description").value = item.description || "";
+      bootstrap.Modal.getOrCreateInstance(document.getElementById("investmentTypeModal")).show();
+    }
+
+    function openCreateMovementModal(preselectedTypeId) {
+      document.getElementById("investmentMovementForm").action = "/investimentos/movs/create/";
+      document.getElementById("investmentMovementModalTitle").textContent = "Nova movimentação";
+      document.getElementById("investmentMovementSubmitBtn").textContent = "Registrar";
+
+      const typeSelect = document.getElementById("mov_investment_type_id");
+      if (preselectedTypeId && typeSelect) {
+        typeSelect.value = String(preselectedTypeId);
+      }
+      document.getElementById("mov_kind_aporte").checked = true;
+      document.getElementById("mov_date").value = TODAY_ISO;
+      document.getElementById("mov_amount").value = "";
+      document.getElementById("mov_notes").value = "";
+      syncMovementAmountHelp();
+      bootstrap.Modal.getOrCreateInstance(document.getElementById("investmentMovementModal")).show();
+    }
+
+    function openEditMovementModal(movId) {
+      const mov = INV_MOVEMENTS[movId];
+      if (!mov) return;
+      document.getElementById("investmentMovementForm").action = "/investimentos/movs/" + mov.id + "/edit/";
+      document.getElementById("investmentMovementModalTitle").textContent = "Editar movimentação";
+      document.getElementById("investmentMovementSubmitBtn").textContent = "Atualizar";
+
+      document.getElementById("mov_investment_type_id").value = String(mov.investment_type_id);
+      const radio = document.getElementById("mov_kind_" + mov.kind);
+      if (radio) radio.checked = true;
+      document.getElementById("mov_date").value = mov.date;
+      document.getElementById("mov_amount").value = Number(mov.amount).toFixed(2);
+      document.getElementById("mov_notes").value = mov.notes || "";
+      syncMovementAmountHelp();
+      bootstrap.Modal.getOrCreateInstance(document.getElementById("investmentMovementModal")).show();
+    }
+
+    // Charts Initialization
+    (function () {
+      if (typeof Chart === "undefined") return;
+
+      const evoCanvas = document.getElementById("investment-evolution-chart");
+      if (evoCanvas) {
+        new Chart(evoCanvas, {
+          type: "line",
+          data: {
+            labels: <%- evolution_labels_json %>,
+            datasets: [
+              {
+                label: "Patrimônio total",
+                data: <%- evolution_patrimonio_json %>,
+                borderColor: "#15803d",
+                backgroundColor: "rgba(21, 128, 61, 0.12)",
+                fill: true,
+                tension: 0.28,
+                pointRadius: 3,
+                pointHoverRadius: 5,
+                borderWidth: 2.5
+              },
+              {
+                label: "Capital aplicado",
+                data: <%- evolution_capital_json %>,
+                borderColor: "#1d4ed8",
+                backgroundColor: "transparent",
+                borderDash: [5, 4],
+                fill: false,
+                tension: 0.25,
+                pointRadius: 2.5,
+                pointHoverRadius: 4,
+                borderWidth: 2
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              legend: { position: "bottom" },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => ctx.dataset.label + ": " + formatBRLChart(ctx.parsed.y)
+                }
+              }
+            },
+            scales: {
+              x: { grid: { display: false } },
+              y: {
+                beginAtZero: true,
+                ticks: {
+                  callback: (value) => formatBRLChart(value)
+                }
+              }
+            }
+          }
+        });
+      }
+
+      const distCanvas = document.getElementById("investment-distribution-chart");
+      if (distCanvas) {
+        new Chart(distCanvas, {
+          type: "doughnut",
+          data: {
+            labels: <%- distribution_labels_json %>,
+            datasets: [
+              {
+                data: <%- distribution_values_json %>,
+                backgroundColor: <%- distribution_colors_json %>,
+                borderWidth: 2,
+                borderColor: "#ffffff"
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: "66%",
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => ctx.label + ": " + formatBRLChart(ctx.parsed)
+                }
+              }
+            }
+          }
+        });
+      }
+    })();
+  </script>
+
+<%- include("../partials/footer") %>

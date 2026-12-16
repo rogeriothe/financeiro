@@ -1,3 +1,11 @@
 .env
-pg_data/
-.venv/
+.env.*
+!.env.example
+.git
+.github
+.aistudio
+node_modules
+pg_data
+.venv
+dist
+*.log

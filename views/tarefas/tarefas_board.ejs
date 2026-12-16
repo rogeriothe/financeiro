@@ -3,65 +3,254 @@
   extra_head: `
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js"></script>
-    <style>
-      .ghost-box {
-        opacity: 0.5;
-        background: #e9ecef;
-        border: 1px dashed #adb5bd;
-      }
-      .task-list-container {
-        min-width: 320px;
-        max-width: 350px;
-        flex-shrink: 0;
-      }
-    </style>
   `
 }) %>
 
-<div class="container-fluid" x-data="taskBoard()" x-init="initBoard()">
-  <div class="d-flex align-items-center justify-content-between mb-4">
-    <h3 class="mb-0">Quadro de Tarefas</h3>
-    <button class="btn btn-primary" @click="createNewList()">+ Nova Lista</button>
+<div class="mb-5" x-data="taskBoard()" x-init="initBoard()">
+  <!-- Cabeçalho -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Quadro de tarefas</h1>
+      <div class="small text-muted tabular-nums">
+        <span x-text="lists.length">0</span> <span x-text="lists.length === 1 ? 'lista' : 'listas'">listas</span>
+        ·
+        <span x-text="completedCount()">0</span>/<span x-text="tasks.length">0</span> tarefas concluídas
+      </div>
+    </div>
+    <button type="button" class="btn btn-primary" @click="openCreateListModal()">
+      <i class="bi bi-plus-lg me-1"></i>Nova lista
+    </button>
   </div>
 
-  <div class="d-flex gap-4 overflow-x-auto pb-3 align-items-start" style="min-height: calc(100vh - 200px);">
+  <!-- Colunas do Kanban -->
+  <div class="kanban-board" x-show="lists.length > 0">
     <template x-for="list in lists" :key="list.id">
-      <div class="card shadow-sm task-list-container bg-light">
-        <div class="card-header bg-white d-flex justify-content-between align-items-center border-bottom-0 py-3">
-          <h6 class="mb-0 fw-bold flex-grow-1" x-text="list.name" @dblclick="renameList(list)"></h6>
-          <div class="d-flex gap-2">
-            <button class="btn btn-sm btn-link text-secondary text-decoration-none p-0" title="Renomear lista" @click="renameList(list)">✎</button>
-            <button class="btn btn-sm btn-link text-danger text-decoration-none p-0" title="Apagar lista" @click="deleteList(list.id)">&times;</button>
+      <section class="kanban-column">
+        <div class="kanban-column-header">
+          <div class="d-flex align-items-center gap-2 min-w-0 flex-grow-1">
+            <h2
+              class="h6 fw-bold mb-0 text-truncate kanban-column-title"
+              x-text="list.name"
+              @dblclick="openRenameListModal(list)"
+              title="Clique duas vezes para renomear"
+            ></h2>
+            <span class="kanban-column-count tabular-nums" x-text="getColumnProgress(list.id)"></span>
+          </div>
+          <div class="d-flex align-items-center gap-1 flex-shrink-0">
+            <button
+              type="button"
+              class="kanban-icon-btn"
+              title="Renomear lista"
+              aria-label="Renomear lista"
+              @click="openRenameListModal(list)"
+            >
+              <i class="bi bi-pencil"></i>
+            </button>
+            <button
+              type="button"
+              class="kanban-icon-btn kanban-icon-btn-danger"
+              title="Excluir lista"
+              aria-label="Excluir lista"
+              @click="openDeleteListModal(list)"
+            >
+              <i class="bi bi-trash"></i>
+            </button>
           </div>
         </div>
-        <div class="card-body p-2 d-flex flex-column gap-2 sortable-list" :data-list-id="list.id" style="min-height: 50px;">
+
+        <div class="kanban-cards sortable-list" :data-list-id="list.id">
           <template x-for="task in getTasksForList(list.id)" :key="task.id">
-            <div class="card border-0 shadow-sm task-item" :data-task-id="task.id" style="cursor: grab;">
-              <div class="card-body p-3">
-                <div class="d-flex align-items-start gap-2">
-                  <input class="form-check-input mt-1" type="checkbox" :checked="task.is_completed" @change="toggleTask(task)">
-                  <div class="flex-grow-1">
-                    <p class="mb-1 fw-medium" :class="task.is_completed ? 'text-decoration-line-through text-muted' : ''" x-text="task.title"></p>
-                    <template x-if="task.description">
-                      <small class="text-muted d-block" x-text="task.description"></small>
-                    </template>
-                  </div>
-                  <div class="d-flex flex-column gap-1">
-                    <button class="btn btn-sm btn-link text-secondary p-0 opacity-50 hover-opacity-100 text-decoration-none" title="Editar tarefa" @click="renameTask(task)">✎</button>
-                    <button class="btn btn-sm btn-link text-danger p-0 opacity-50 hover-opacity-100 text-decoration-none" title="Apagar tarefa" @click="deleteTask(task.id)">&times;</button>
-                  </div>
+            <article class="kanban-card task-item" :data-task-id="task.id" :class="task.is_completed ? 'is-completed' : ''">
+              <div class="d-flex align-items-start gap-2">
+                <input
+                  class="form-check-input mt-1 flex-shrink-0"
+                  type="checkbox"
+                  :checked="task.is_completed"
+                  @change="toggleTask(task)"
+                  aria-label="Concluir tarefa"
+                />
+                <div class="flex-grow-1 min-w-0">
+                  <div
+                    class="kanban-card-title"
+                    :class="task.is_completed ? 'text-decoration-line-through text-muted' : 'text-dark'"
+                    x-text="task.title"
+                  ></div>
+                  <template x-if="task.description">
+                    <div class="kanban-card-desc text-muted" x-text="task.description"></div>
+                  </template>
+                </div>
+                <div class="kanban-card-actions d-flex align-items-center gap-1 flex-shrink-0">
+                  <button
+                    type="button"
+                    class="kanban-icon-btn"
+                    title="Editar tarefa"
+                    aria-label="Editar tarefa"
+                    @click="openEditTaskModal(task)"
+                  >
+                    <i class="bi bi-pencil"></i>
+                  </button>
+                  <button
+                    type="button"
+                    class="kanban-icon-btn kanban-icon-btn-danger"
+                    title="Excluir tarefa"
+                    aria-label="Excluir tarefa"
+                    @click="deleteTask(task.id)"
+                  >
+                    <i class="bi bi-trash"></i>
+                  </button>
                 </div>
               </div>
-            </div>
+            </article>
           </template>
+
+          <div
+            class="kanban-empty-col"
+            x-show="getTasksForList(list.id).length === 0 && addingToListId !== list.id"
+          >
+            Arraste tarefas para cá ou adicione abaixo
+          </div>
         </div>
-        <div class="card-footer bg-transparent border-0 pt-0">
-          <button class="btn btn-sm btn-outline-secondary w-100 mt-2 text-start" @click="createNewTask(list.id)">
-            + Adicionar tarefa
+
+        <!-- Rodapé da coluna: composer inline -->
+        <div class="kanban-column-footer">
+          <template x-if="addingToListId === list.id">
+            <form class="kanban-inline-form" @submit.prevent="submitInlineTask(list.id)">
+              <input
+                type="text"
+                class="form-control form-control-sm mb-2"
+                placeholder="Título da tarefa..."
+                x-model="newTaskTitle"
+                x-ref="inlineTaskInput"
+                @keydown.escape="cancelInlineTask()"
+                required
+              />
+              <textarea
+                class="form-control form-control-sm mb-2"
+                rows="2"
+                placeholder="Descrição (opcional)"
+                x-model="newTaskDescription"
+                @keydown.escape="cancelInlineTask()"
+              ></textarea>
+              <div class="d-flex align-items-center gap-2">
+                <button type="submit" class="btn btn-primary btn-sm">Adicionar</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @click="cancelInlineTask()">Cancelar</button>
+              </div>
+            </form>
+          </template>
+
+          <button
+            type="button"
+            class="kanban-add-btn"
+            x-show="addingToListId !== list.id"
+            @click="startInlineTask(list.id)"
+          >
+            <i class="bi bi-plus-lg me-1"></i>Adicionar tarefa
           </button>
         </div>
-      </div>
+      </section>
     </template>
+  </div>
+
+  <!-- Estado vazio global -->
+  <div class="inv-surface p-5 text-center text-muted" x-show="loaded && lists.length === 0">
+    <i class="bi bi-kanban fs-3 d-block mb-2"></i>
+    <div class="fw-medium text-dark mb-1">Nenhuma lista criada ainda</div>
+    <div class="small mb-3">Crie sua primeira coluna para organizar suas pendências financeiras.</div>
+    <button type="button" class="btn btn-primary btn-sm" @click="openCreateListModal()">
+      <i class="bi bi-plus-lg me-1"></i>Nova lista
+    </button>
+  </div>
+
+  <!-- Modal: Criar / Renomear Lista -->
+  <div class="modal fade" id="listModal" tabindex="-1" aria-labelledby="listModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-semibold" id="listModalLabel" x-text="listModalMode === 'edit' ? 'Renomear lista' : 'Nova lista'"></h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <form @submit.prevent="submitListModal()">
+          <div class="modal-body">
+            <label class="form-label small fw-semibold" for="kanban_list_name">Nome da lista</label>
+            <input
+              type="text"
+              id="kanban_list_name"
+              class="form-control"
+              placeholder="Ex.: A fazer"
+              x-model="listModalName"
+              x-ref="listModalInput"
+              required
+            />
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary btn-sm" x-text="listModalMode === 'edit' ? 'Salvar' : 'Criar lista'"></button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Editar Tarefa -->
+  <div class="modal fade" id="taskModal" tabindex="-1" aria-labelledby="taskModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-semibold" id="taskModalLabel">Editar tarefa</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <form @submit.prevent="submitEditTaskModal()">
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label small fw-semibold" for="kanban_task_title">Título</label>
+              <input
+                type="text"
+                id="kanban_task_title"
+                class="form-control"
+                x-model="editTaskTitle"
+                x-ref="taskModalInput"
+                required
+              />
+            </div>
+            <div>
+              <label class="form-label small fw-semibold" for="kanban_task_desc">Descrição</label>
+              <textarea
+                id="kanban_task_desc"
+                class="form-control"
+                rows="3"
+                placeholder="Detalhes adicionais (opcional)"
+                x-model="editTaskDescription"
+              ></textarea>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary btn-sm">Salvar alterações</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirmar exclusão de lista -->
+  <div class="modal fade" id="deleteListModal" tabindex="-1" aria-labelledby="deleteListModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-semibold" id="deleteListModalLabel">Excluir lista</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <p class="small mb-0">
+            Deseja remover a lista <strong x-text="deletingList ? deletingList.name : ''"></strong> e todas as tarefas dentro dela?
+          </p>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+          <button type="button" class="btn btn-danger btn-sm" @click="confirmDeleteList()">Excluir lista</button>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -70,155 +259,261 @@
     return {
       lists: [],
       tasks: [],
+      loaded: false,
 
-      initBoard() {
-        this.fetchLists();
-        this.fetchTasks();
+      // Inline task creation
+      addingToListId: null,
+      newTaskTitle: "",
+      newTaskDescription: "",
+
+      // List modal state
+      listModalMode: "create",
+      editingListId: null,
+      listModalName: "",
+
+      // Task edit modal state
+      editingTaskId: null,
+      editTaskTitle: "",
+      editTaskDescription: "",
+
+      // Delete list modal state
+      deletingList: null,
+
+      async initBoard() {
+        await Promise.all([this.fetchLists(), this.fetchTasks()]);
+        this.loaded = true;
       },
 
       async fetchLists() {
-        const res = await fetch('/api/tarefas/lists');
+        const res = await fetch("/api/tarefas/lists");
         this.lists = await res.json();
-        this.$nextTick(() => { this.initSortable(); });
+        this.$nextTick(() => {
+          this.initSortable();
+        });
       },
 
       async fetchTasks() {
-        const res = await fetch('/api/tarefas/tasks');
+        const res = await fetch("/api/tarefas/tasks");
         this.tasks = await res.json();
       },
 
       getTasksForList(listId) {
-        return this.tasks.filter(t => t.task_list === listId).sort((a, b) => a.order - b.order);
+        return this.tasks
+          .filter((t) => t.task_list === listId)
+          .sort((a, b) => a.order - b.order);
       },
 
-      async createNewList() {
-        const name = prompt("Nome da nova lista:");
+      completedCount() {
+        return this.tasks.filter((t) => t.is_completed).length;
+      },
+
+      getColumnProgress(listId) {
+        const listTasks = this.getTasksForList(listId);
+        const done = listTasks.filter((t) => t.is_completed).length;
+        return done + "/" + listTasks.length;
+      },
+
+      getModal(id) {
+        const el = document.getElementById(id);
+        return el && typeof bootstrap !== "undefined"
+          ? bootstrap.Modal.getOrCreateInstance(el)
+          : null;
+      },
+
+      openCreateListModal() {
+        this.listModalMode = "create";
+        this.editingListId = null;
+        this.listModalName = "";
+        const modal = this.getModal("listModal");
+        if (modal) modal.show();
+        setTimeout(() => {
+          if (this.$refs.listModalInput) this.$refs.listModalInput.focus();
+        }, 180);
+      },
+
+      openRenameListModal(list) {
+        this.listModalMode = "edit";
+        this.editingListId = list.id;
+        this.listModalName = list.name;
+        const modal = this.getModal("listModal");
+        if (modal) modal.show();
+        setTimeout(() => {
+          if (this.$refs.listModalInput) {
+            this.$refs.listModalInput.focus();
+            this.$refs.listModalInput.select();
+          }
+        }, 180);
+      },
+
+      async submitListModal() {
+        const name = this.listModalName.trim();
         if (!name) return;
 
-        try {
+        if (this.listModalMode === "edit" && this.editingListId !== null) {
+          const res = await fetch(`/api/tarefas/lists/${this.editingListId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name }),
+          });
+          if (res.ok) {
+            const updated = await res.json();
+            const idx = this.lists.findIndex((l) => l.id === this.editingListId);
+            if (idx !== -1) this.lists[idx].name = updated.name;
+          }
+        } else {
           const res = await fetch(`/api/tarefas/lists?name=${encodeURIComponent(name)}`, {
-            method: 'POST'
+            method: "POST",
           });
           if (res.ok) {
             const newList = await res.json();
             this.lists.push(newList);
-            this.$nextTick(() => { this.initSortable(); });
+            this.$nextTick(() => {
+              this.initSortable();
+            });
           }
-        } catch (e) { console.error(e); }
-      },
-
-      async renameList(list) {
-        const newName = prompt("Novo nome da lista:", list.name);
-        if (!newName || newName === list.name) return;
-
-        try {
-          const res = await fetch(`/api/tarefas/lists/${list.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: newName })
-          });
-          if (res.ok) {
-            const updated = await res.json();
-            const idx = this.lists.findIndex(l => l.id === list.id);
-            if (idx !== -1) {
-              this.lists[idx].name = updated.name;
-            }
-          }
-        } catch (e) { console.error(e); }
-      },
-
-      async deleteList(id) {
-        if (!confirm("Tem certeza que deseja remover esta lista?")) return;
-        const res = await fetch(`/api/tarefas/lists/${id}`, { method: 'DELETE' });
-        if (res.ok) {
-          this.lists = this.lists.filter(l => l.id !== id);
-          this.tasks = this.tasks.filter(t => t.task_list !== id);
         }
+
+        const modal = this.getModal("listModal");
+        if (modal) modal.hide();
       },
 
-      async createNewTask(listId) {
-        const title = prompt("Título da tarefa:");
+      openDeleteListModal(list) {
+        this.deletingList = list;
+        const modal = this.getModal("deleteListModal");
+        if (modal) modal.show();
+      },
+
+      async confirmDeleteList() {
+        if (!this.deletingList) return;
+        const id = this.deletingList.id;
+        const res = await fetch(`/api/tarefas/lists/${id}`, { method: "DELETE" });
+        if (res.ok) {
+          this.lists = this.lists.filter((l) => l.id !== id);
+          this.tasks = this.tasks.filter((t) => t.task_list !== id);
+        }
+        this.deletingList = null;
+        const modal = this.getModal("deleteListModal");
+        if (modal) modal.hide();
+      },
+
+      startInlineTask(listId) {
+        this.addingToListId = listId;
+        this.newTaskTitle = "";
+        this.newTaskDescription = "";
+        this.$nextTick(() => {
+          const el = document.querySelector(".kanban-inline-form input");
+          if (el) el.focus();
+        });
+      },
+
+      cancelInlineTask() {
+        this.addingToListId = null;
+        this.newTaskTitle = "";
+        this.newTaskDescription = "";
+      },
+
+      async submitInlineTask(listId) {
+        const title = this.newTaskTitle.trim();
+        const description = this.newTaskDescription.trim();
         if (!title) return;
 
-        const res = await fetch('/api/tarefas/tasks', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ task_list_id: listId, title, description: "" })
+        const res = await fetch("/api/tarefas/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ task_list_id: listId, title, description }),
         });
 
         if (res.ok) {
           const newTask = await res.json();
           this.tasks.push(newTask);
+          this.cancelInlineTask();
         }
       },
 
       async toggleTask(task) {
         task.is_completed = !task.is_completed;
         await fetch(`/api/tarefas/tasks/${task.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ is_completed: task.is_completed })
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_completed: task.is_completed }),
         });
       },
 
-      async renameTask(task) {
-        const newTitle = prompt("Novo título da tarefa:", task.title);
-        if (!newTitle || newTitle === task.title) return;
+      openEditTaskModal(task) {
+        this.editingTaskId = task.id;
+        this.editTaskTitle = task.title;
+        this.editTaskDescription = task.description || "";
+        const modal = this.getModal("taskModal");
+        if (modal) modal.show();
+        setTimeout(() => {
+          if (this.$refs.taskModalInput) this.$refs.taskModalInput.focus();
+        }, 180);
+      },
 
-        try {
-          const res = await fetch(`/api/tarefas/tasks/${task.id}`, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: newTitle })
-          });
-          if (res.ok) {
-            const updated = await res.json();
-            const taskObj = this.tasks.find(t => t.id === task.id);
-            if (taskObj) {
-              taskObj.title = updated.title;
-            }
+      async submitEditTaskModal() {
+        const title = this.editTaskTitle.trim();
+        if (!title || this.editingTaskId === null) return;
+
+        const res = await fetch(`/api/tarefas/tasks/${this.editingTaskId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title,
+            description: this.editTaskDescription.trim(),
+          }),
+        });
+        if (res.ok) {
+          const updated = await res.json();
+          const taskObj = this.tasks.find((t) => t.id === this.editingTaskId);
+          if (taskObj) {
+            taskObj.title = updated.title;
+            taskObj.description = updated.description;
           }
-        } catch (e) { console.error(e); }
+        }
+        const modal = this.getModal("taskModal");
+        if (modal) modal.hide();
       },
 
       async deleteTask(id) {
-        await fetch(`/api/tarefas/tasks/${id}`, { method: 'DELETE' });
-        this.tasks = this.tasks.filter(t => t.id !== id);
+        await fetch(`/api/tarefas/tasks/${id}`, { method: "DELETE" });
+        this.tasks = this.tasks.filter((t) => t.id !== id);
       },
 
       initSortable() {
-        const containers = document.querySelectorAll('.sortable-list');
-        containers.forEach(el => {
+        const containers = document.querySelectorAll(".sortable-list");
+        containers.forEach((el) => {
           if (el.sortableInstance) {
             el.sortableInstance.destroy();
           }
           el.sortableInstance = new Sortable(el, {
-            group: 'shared',
+            group: "shared",
             animation: 150,
-            ghostClass: 'ghost-box',
+            draggable: ".task-item",
+            ghostClass: "ghost-box",
             onEnd: async (evt) => {
               const taskId = evt.item.dataset.taskId;
               const newListId = evt.to.dataset.listId;
               const newIndex = evt.newIndex;
+              if (!taskId || !newListId) return;
 
-              const taskObj = this.tasks.find(t => t.id == taskId);
+              const taskObj = this.tasks.find((t) => t.id == taskId);
               if (taskObj) {
                 taskObj.task_list = parseInt(newListId, 10);
-                await fetch('/api/tarefas/tasks/reorder', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
+                await fetch("/api/tarefas/tasks/reorder", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
                     task_id: parseInt(taskId, 10),
                     task_list_id: parseInt(newListId, 10),
-                    new_order: newIndex
-                  })
+                    new_order: newIndex,
+                  }),
                 });
                 this.fetchTasks();
               }
-            }
+            },
           });
         });
-      }
+      },
     };
   }
 </script>

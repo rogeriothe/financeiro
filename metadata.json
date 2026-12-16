@@ -1,5 +1,8 @@
 {
   "name": "Financeiro",
   "description": "Aplicação web para gestão de contas a pagar e receber, cartões de crédito, faturas, inbox e quadro de tarefas.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
