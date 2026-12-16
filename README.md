@@ -2,6 +2,12 @@
 
 Aplicação Django para registrar contas a pagar e receber, com interface responsiva baseada em Bootstrap. A página inicial é a agenda do mês; há também dashboard, lançamentos, investimentos, cartões de crédito, Inbox de comprovantes, quadro de tarefas e configurações.
 
+## Lançamentos repetidos
+
+Em **Novo lançamento**, ligue **Repetir lançamento** para criar de 2 a 120 lançamentos de uma vez
+(ex.: 12 parcelas mensais). O valor pode ser o de cada parcela ou o total a dividir; os centavos que
+sobram ficam na primeira. Cada um é gravado como `Descrição (1/12)` e depois é independente dos demais.
+
 ## Requisitos
 
 - Python 3.12

@@ -25,7 +25,7 @@ from core.web import (
     safe_return_to,
 )
 
-from .forms import EntryForm, QuickEntryForm
+from .forms import EntryCreateForm, EntryForm, QuickEntryForm
 from .models import CostCenter, Entry
 
 STATUS_FILTERS = ("all", "open", "overdue", "paid")
@@ -158,7 +158,7 @@ def _entries_page_context(
         form = (
             EntryForm(instance=editing_entry)
             if editing_entry
-            else EntryForm(initial={"due_date": timezone.localdate()})
+            else EntryCreateForm(initial={"due_date": timezone.localdate()})
         )
     today = timezone.localdate()
     params = request.GET
@@ -245,6 +245,9 @@ def _entries_page_context(
         else reverse("entries:create"),
         "form_visible": editing_entry is not None or form.is_bound,
         "editing_entry": editing_entry,
+        "show_repeat": True,
+        "repeat_intervals": EntryCreateForm.base_fields["repeat_interval"].choices,
+        "repeat_max": EntryCreateForm.MAX_REPEATS,
         "entries": page_entries,
         "page_obj": page_obj,
         "total_filtered_count": page_obj.paginator.count,
@@ -300,10 +303,17 @@ def entry_summary(request: HttpRequest) -> HttpResponse:
 @login_required
 @require_POST
 def entry_create(request: HttpRequest) -> HttpResponse:
-    form = EntryForm(request.POST, request.FILES)
+    form = EntryCreateForm(request.POST, request.FILES)
     if form.is_valid():
-        entry = form.save()
-        messages.success(request, f"Lançamento '{entry.description}' criado com sucesso.")
+        entries = form.save_all()
+        if len(entries) > 1:
+            message = (
+                f"{len(entries)} lançamentos criados, com vencimentos de "
+                f"{entries[0].due_date:%d/%m/%Y} a {entries[-1].due_date:%d/%m/%Y}."
+            )
+        else:
+            message = f"Lançamento '{entries[0].description}' criado com sucesso."
+        messages.success(request, message)
         return redirect(safe_return_to(request, reverse("entries:list")))
 
     messages.error(request, "Corrija os erros antes de salvar.")

@@ -1,0 +1,94 @@
+{# Só vale para lançamento novo; na edição fica oculto até clicar em "Novo lançamento". #}
+<div id="entry-repeat" class="mb-3 border rounded p-3" {% if editing_entry %}hidden{% endif %}>
+  <div class="form-check form-switch mb-0">
+    <input
+      class="form-check-input"
+      type="checkbox"
+      role="switch"
+      name="repetir"
+      id="id_repetir"
+      {% if form_values.repetir == "True" or form_values.repetir == "on" %}checked{% endif %}
+    />
+    <label class="form-check-label" for="id_repetir">Repetir lançamento</label>
+  </div>
+
+  <div id="entry-repeat-options" class="mt-3" hidden>
+    <div class="row g-2 mb-2">
+      <div class="col-5">
+        <label class="form-label" for="id_repeat_count">Quantidade</label>
+        <input
+          type="number"
+          name="repeat_count"
+          id="id_repeat_count"
+          class="form-control"
+          min="2"
+          max="{{ repeat_max }}"
+          step="1"
+          value="{{ form_values.repeat_count|default:'12' }}"
+        />
+      </div>
+      <div class="col-7">
+        <label class="form-label" for="id_repeat_interval">Intervalo</label>
+        <select name="repeat_interval" id="id_repeat_interval" class="form-select">
+          {% for value, label in repeat_intervals %}
+            <option value="{{ value }}" {% if value == form_values.repeat_interval|default:"mensal" %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+    {% for err in form_errors.repeat_count %}
+      <div class="text-danger small mb-2">{{ err }}</div>
+    {% endfor %}
+    {% for err in form_errors.repeat_interval %}
+      <div class="text-danger small mb-2">{{ err }}</div>
+    {% endfor %}
+
+    <label class="form-label" for="id_repeat_value_mode">O valor informado é</label>
+    <select name="repeat_value_mode" id="id_repeat_value_mode" class="form-select">
+      <option value="parcela">De cada parcela</option>
+      <option value="total" {% if form_values.repeat_value_mode == "total" %}selected{% endif %}>O total, a dividir entre as parcelas</option>
+    </select>
+    {% for err in form_errors.repeat_value_mode %}
+      <div class="text-danger small">{{ err }}</div>
+    {% endfor %}
+
+    <div id="entry-repeat-preview" class="small fw-semibold mt-2" aria-live="polite"></div>
+    <div class="form-text">
+      A data de vencimento é a da primeira parcela. Pagamento e anexos valem só para ela.
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const byId = (id) => document.getElementById(id);
+    const toggle = byId("id_repetir");
+    const options = byId("entry-repeat-options");
+    const form = toggle.form;
+
+    function refresh() {
+      options.hidden = !toggle.checked;
+      const count = Number(byId("id_repeat_count").value);
+      const cents = Math.round(Number(byId("id_original_value").value) * 100);
+      let text = "";
+      if (count >= 2 && cents > 0) {
+        const money = (value) =>
+          (value / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+        if (byId("id_repeat_value_mode").value === "total") {
+          const base = Math.floor(cents / count);
+          const first = base + (cents % count);
+          text = first === base
+            ? `${count} parcelas de ${money(base)}`
+            : `1ª parcela de ${money(first)} e ${count - 1} de ${money(base)}`;
+        } else {
+          text = `${count} parcelas de ${money(cents)} (total ${money(cents * count)})`;
+        }
+      }
+      byId("entry-repeat-preview").textContent = text;
+    }
+
+    form.addEventListener("input", refresh);
+    form.addEventListener("change", refresh);
+    refresh();
+  });
+</script>

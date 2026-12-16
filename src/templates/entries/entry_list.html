@@ -209,6 +209,8 @@
             if (payDate) payDate.value = "";
             const pagar = form.querySelector("#id_tipo_pagar");
             if (pagar) pagar.checked = true;
+            const repeat = form.querySelector("#entry-repeat");
+            if (repeat) repeat.hidden = false;
           }
           if (titleEl) titleEl.textContent = "Novo lançamento";
           if (subtitleEl) subtitleEl.textContent = "Informe os dados da conta a pagar ou receber";

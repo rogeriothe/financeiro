@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 from django import forms
 from django.core.files.uploadedfile import UploadedFile
+from django.db import transaction
 from django.utils import timezone
 
 from .models import Entry, InboxItem
+from .services.installments import installment_dates, split_total
 
 
 class EntryForm(forms.ModelForm):
@@ -130,6 +133,121 @@ class EntryForm(forms.ModelForm):
         if received_value is not None:
             cleaned["received_value"] = received_value * multiplier
         return cleaned
+
+
+class EntryCreateForm(EntryForm):
+    """Novo lançamento, com opção de repetir em várias datas (ex.: 12 parcelas)."""
+
+    MAX_REPEATS = 120
+    PER_INSTALLMENT = "parcela"
+    TOTAL = "total"
+    INTERVALS = {
+        "semanal": ("Semanal", {"days": 7}),
+        "quinzenal": ("A cada 15 dias", {"days": 15}),
+        "mensal": ("Mensal", {"months": 1}),
+        "bimestral": ("Bimestral", {"months": 2}),
+        "trimestral": ("Trimestral", {"months": 3}),
+        "semestral": ("Semestral", {"months": 6}),
+        "anual": ("Anual", {"months": 12}),
+    }
+
+    repetir = forms.BooleanField(label="Repetir lançamento", required=False)
+    repeat_count = forms.IntegerField(
+        label="Quantidade", min_value=2, max_value=MAX_REPEATS, required=False
+    )
+    repeat_interval = forms.ChoiceField(
+        label="Intervalo",
+        choices=[(key, label) for key, (label, _) in INTERVALS.items()],
+        required=False,
+    )
+    repeat_value_mode = forms.ChoiceField(
+        label="O valor informado é",
+        choices=(
+            (PER_INSTALLMENT, "De cada parcela"),
+            (TOTAL, "O total, a dividir"),
+        ),
+        required=False,
+    )
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._installments: list[tuple[date, Decimal]] = []
+        # Com a opção desligada, os campos ocultos não podem barrar o envio.
+        if self.is_bound and not self["repetir"].value():
+            for name in ("repeat_count", "repeat_interval", "repeat_value_mode"):
+                self.fields[name].disabled = True
+
+    def clean(self) -> dict[str, object]:
+        cleaned = super().clean()
+        if not cleaned.get("repetir"):
+            return cleaned
+
+        count = cleaned.get("repeat_count")
+        if not count:
+            if "repeat_count" not in self.errors:
+                self.add_error("repeat_count", "Informe quantas vezes repetir.")
+            return cleaned
+
+        description = cleaned.get("description") or ""
+        suffix = f" ({count}/{count})"
+        max_length = Entry._meta.get_field("description").max_length
+        if len(description) + len(suffix) > max_length:
+            self.add_error(
+                "description",
+                f"Use até {max_length - len(suffix)} caracteres ao repetir.",
+            )
+
+        due_date = cleaned.get("due_date")
+        value = cleaned.get("original_value")
+        if due_date is None or value is None or "repeat_interval" in self.errors:
+            return cleaned
+
+        step = self.INTERVALS[cleaned.get("repeat_interval") or "mensal"][1]
+        try:
+            dates = installment_dates(due_date, count, **step)
+        except (ValueError, OverflowError):
+            self.add_error("due_date", "As repetições passam da data máxima aceita.")
+            return cleaned
+
+        values = [value] * count
+        if cleaned.get("repeat_value_mode") == self.TOTAL:
+            values = split_total(value, count)
+            if not values[-1]:
+                self.add_error(
+                    "original_value", "Valor baixo demais para tantas parcelas."
+                )
+        self._installments = list(zip(dates, values, strict=True))
+        return cleaned
+
+    def save_all(self) -> list[Entry]:
+        """Grava o lançamento e suas repetições, tudo ou nada.
+
+        Pagamento e anexos informados valem só para o primeiro: os demais ainda
+        vão vencer.
+        """
+        if not self._installments:
+            return [self.save()]
+
+        first = self.save(commit=False)
+        description = first.description
+        count = len(self._installments)
+        entries = [first] + [
+            Entry(
+                category=first.category,
+                cost_center=first.cost_center,
+                forma_pagamento=first.forma_pagamento,
+            )
+            for _ in range(count - 1)
+        ]
+        with transaction.atomic():
+            for number, (entry, (due_date, value)) in enumerate(
+                zip(entries, self._installments, strict=True), start=1
+            ):
+                entry.description = f"{description} ({number}/{count})"
+                entry.due_date = due_date
+                entry.original_value = value
+                entry.save()
+        return entries
 
 
 class QuickEntryForm(EntryForm):
