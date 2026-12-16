@@ -8,6 +8,7 @@ app_name = "entries"
 
 urlpatterns = [
     path("", views.entry_list, name="list"),
+    path("print/", views.entry_print, name="print"),
     path("summary/", views.entry_summary, name="summary"),
     path("quick/", views.entry_quick, name="quick"),
     path("create/", views.entry_create, name="create"),

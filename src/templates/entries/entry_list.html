@@ -81,7 +81,7 @@
       <input type="hidden" name="sort" value="{{ sort_by }}" />
       <input type="hidden" name="dir" value="{{ sort_direction }}" />
       <div class="row g-2 align-items-center">
-        <div class="col-12 col-lg-4">
+        <div class="col-12 col-lg-3">
           <div class="input-group input-group-sm">
             <span class="input-group-text bg-white text-muted border-end-0">
               <i class="bi bi-search"></i>
@@ -123,9 +123,18 @@
             {% endfor %}
           </select>
         </div>
-        <div class="col-12 col-lg-1 d-grid">
-          <button class="btn btn-outline-secondary btn-sm" type="submit">
+        <div class="col-12 col-lg-2 d-flex gap-2">
+          <button class="btn btn-outline-secondary btn-sm flex-fill" type="submit">
             Filtrar
+          </button>
+          <button
+            class="btn btn-outline-secondary btn-sm flex-fill text-nowrap"
+            type="submit"
+            formaction="{% url 'entries:print' %}"
+            formtarget="_blank"
+            title="Gerar PDF com o filtro selecionado"
+          >
+            <i class="bi bi-printer me-1" aria-hidden="true"></i>Imprimir
           </button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -27,9 +28,12 @@ from core.web import (
 )
 
 from .forms import EntryCreateForm, EntryForm, QuickEntryForm
-from .models import CostCenter, Entry
+from .models import CostCenter, Entry, EntryQuerySet
+from .services.report import build_entries_report
 
 STATUS_FILTERS = ("all", "open", "overdue", "paid")
+STATUS_LABELS = {"open": "Em aberto", "overdue": "Vencidos", "paid": "Liquidados"}
+KIND_LABELS = {"receber": "Receber", "pagar": "Pagar"}
 MONTH_LABELS = (
     "Jan",
     "Fev",
@@ -151,19 +155,22 @@ def _available_months(today: date, selected: str) -> list[dict[str, str]]:
     ]
 
 
-def _entries_page_context(
-    request: HttpRequest,
-    *,
-    form: EntryForm | None = None,
-    editing_entry: Entry | None = None,
-) -> dict[str, Any]:
-    if form is None:
-        form = (
-            EntryForm(instance=editing_entry)
-            if editing_entry
-            else EntryCreateForm(initial={"due_date": timezone.localdate()})
-        )
-    today = timezone.localdate()
+@dataclass(frozen=True)
+class EntrySelection:
+    """Filtros da listagem e os lançamentos que eles selecionam, já ordenados."""
+
+    entries: EntryQuerySet
+    status_counts: dict[str, int]
+    search_query: str
+    cost_center: int | None
+    status: str
+    kind: str
+    month: str
+    sort_by: str
+    sort_direction: str
+
+
+def _select_entries(request: HttpRequest, today: date) -> EntrySelection:
     params = request.GET
     search_query = params.get("q", "").strip()
     cost_center = parse_int(params.get("cost_center"))
@@ -216,10 +223,47 @@ def _entries_page_context(
     elif status == "paid":
         entries = entries.filter(payment_date__isnull=False)
 
-    order_by_fields, descending = _column_order(sort_by, sort_direction)
+    order_by_fields, _ = _column_order(sort_by, sort_direction)
     # No empate (ex.: todos os em aberto, sem data de pagamento), vence antes
     # quem aparece antes.
     entries = entries.order_by(*order_by_fields, "due_date", "-created_at", "-pk")
+    return EntrySelection(
+        entries=entries,
+        status_counts=status_counts,
+        search_query=search_query,
+        cost_center=cost_center,
+        status=status,
+        kind=kind,
+        month=selected_month,
+        sort_by=sort_by,
+        sort_direction=sort_direction,
+    )
+
+
+def _entries_page_context(
+    request: HttpRequest,
+    *,
+    form: EntryForm | None = None,
+    editing_entry: Entry | None = None,
+) -> dict[str, Any]:
+    if form is None:
+        form = (
+            EntryForm(instance=editing_entry)
+            if editing_entry
+            else EntryCreateForm(initial={"due_date": timezone.localdate()})
+        )
+    today = timezone.localdate()
+    params = request.GET
+    selection = _select_entries(request, today)
+    entries = selection.entries
+    search_query = selection.search_query
+    cost_center = selection.cost_center
+    status = selection.status
+    kind = selection.kind
+    selected_month = selection.month
+    sort_by, sort_direction = selection.sort_by, selection.sort_direction
+    descending = sort_direction == "desc"
+
     page_obj = Paginator(entries, 10).get_page(params.get("page", 1))
     page_entries = list(page_obj.object_list)
     for entry in page_entries:
@@ -262,7 +306,7 @@ def _entries_page_context(
         "selected_kind": kind,
         "selected_month": selected_month,
         "available_months": _available_months(today, selected_month),
-        "status_counts": status_counts,
+        "status_counts": selection.status_counts,
         "status_links": {
             name: build_querystring(
                 **{**filters, "status": "" if name == "all" else name},
@@ -297,6 +341,43 @@ def _entries_page_context(
 @require_GET
 def entry_list(request: HttpRequest) -> HttpResponse:
     return render(request, "entries/entry_list.html", _entries_page_context(request))
+
+
+@login_required
+@require_GET
+def entry_print(request: HttpRequest) -> HttpResponse:
+    """PDF com todos os lançamentos do filtro atual, sem paginação."""
+    today = timezone.localdate()
+    selection = _select_entries(request, today)
+    filters = []
+    if selection.search_query:
+        filters.append(("Busca", selection.search_query))
+    if selection.month:
+        year, month = selection.month.split("-")
+        filters.append(("Vencimento", f"{MONTH_LABELS[int(month) - 1]}/{year}"))
+    if selection.status != "all":
+        filters.append(("Status", STATUS_LABELS[selection.status]))
+    if selection.kind != "all":
+        filters.append(("Tipo", KIND_LABELS[selection.kind]))
+    if selection.cost_center is not None:
+        cost_center = CostCenter.objects.filter(pk=selection.cost_center).first()
+        filters.append(
+            ("Centro de custo", cost_center.description if cost_center else "inexistente")
+        )
+
+    pdf = build_entries_report(
+        selection.entries,
+        filters=filters,
+        totals=_totals_context(selection.entries),
+        generated_at=timezone.localtime(),
+        today=today,
+    )
+    response = HttpResponse(pdf, content_type="application/pdf")
+    response["Content-Disposition"] = (
+        f'inline; filename="lancamentos_{today:%Y-%m-%d}.pdf"'
+    )
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @login_required
