@@ -97,8 +97,8 @@ body {
 .app-nav-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.45rem 0.75rem;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
   border-radius: 0.5rem;
   font-size: 0.875rem;
   font-weight: 500;
@@ -109,9 +109,21 @@ body {
   transition: color 150ms ease, background-color 150ms ease;
 }
 
+.app-nav-icon {
+  font-size: 0.9rem;
+  opacity: 0.82;
+  line-height: 1;
+  transition: opacity 150ms ease;
+}
+
 .app-nav-link:hover {
   color: #0f172a;
   background-color: #f1f5f9;
+}
+
+.app-nav-link:hover .app-nav-icon,
+.app-nav-link.active .app-nav-icon {
+  opacity: 1;
 }
 
 .app-nav-link.active {

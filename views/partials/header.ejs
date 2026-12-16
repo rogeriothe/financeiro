@@ -74,25 +74,37 @@
                   <a
                     class="app-nav-link<%= current_path === '/' || current_path === '/agenda/' ? ' active' : '' %>"
                     href="/"
-                  >Agenda</a>
+                  >
+                    <i class="bi bi-calendar3 app-nav-icon" aria-hidden="true"></i>
+                    <span>Agenda</span>
+                  </a>
                 </li>
                 <li class="nav-item">
                   <a
                     class="app-nav-link<%= current_path.startsWith('/dashboard') ? ' active' : '' %>"
                     href="/dashboard/"
-                  >Dashboard</a>
+                  >
+                    <i class="bi bi-bar-chart-line app-nav-icon" aria-hidden="true"></i>
+                    <span>Dashboard</span>
+                  </a>
                 </li>
                 <li class="nav-item">
                   <a
                     class="app-nav-link<%= isEntriesActive ? ' active' : '' %>"
                     href="/entries/"
-                  >Lançamentos</a>
+                  >
+                    <i class="bi bi-arrow-left-right app-nav-icon" aria-hidden="true"></i>
+                    <span>Lançamentos</span>
+                  </a>
                 </li>
                 <li class="nav-item">
                   <a
                     class="app-nav-link<%= current_path.startsWith('/investimentos') ? ' active' : '' %>"
                     href="/investimentos/"
-                  >Investimentos</a>
+                  >
+                    <i class="bi bi-graph-up-arrow app-nav-icon" aria-hidden="true"></i>
+                    <span>Investimentos</span>
+                  </a>
                 </li>
                 <li class="nav-item dropdown">
                   <a
@@ -101,14 +113,17 @@
                     role="button"
                     data-bs-toggle="dropdown"
                     aria-expanded="false"
-                  >Cartão</a>
+                  >
+                    <i class="bi bi-credit-card app-nav-icon" aria-hidden="true"></i>
+                    <span>Cartão</span>
+                  </a>
                   <ul class="dropdown-menu app-dropdown-menu">
                     <li>
                       <a
                         class="dropdown-item app-dropdown-item<%= current_path.startsWith('/cartao/cartoes') ? ' active' : '' %>"
                         href="/cartao/cartoes/"
                       >
-                        <i class="bi bi-credit-card me-2"></i>Cartões
+                        <i class="bi bi-credit-card me-2" aria-hidden="true"></i>Cartões
                       </a>
                     </li>
                     <li>
@@ -116,7 +131,7 @@
                         class="dropdown-item app-dropdown-item<%= current_path.startsWith('/cartao/faturas') ? ' active' : '' %>"
                         href="/cartao/faturas/"
                       >
-                        <i class="bi bi-receipt me-2"></i>Faturas
+                        <i class="bi bi-receipt me-2" aria-hidden="true"></i>Faturas
                       </a>
                     </li>
                     <li>
@@ -124,7 +139,7 @@
                         class="dropdown-item app-dropdown-item<%= current_path.startsWith('/cartao/gastos') ? ' active' : '' %>"
                         href="/cartao/gastos/"
                       >
-                        <i class="bi bi-bag-check me-2"></i>Gastos do cartão
+                        <i class="bi bi-bag-check me-2" aria-hidden="true"></i>Gastos do cartão
                       </a>
                     </li>
                   </ul>
@@ -134,14 +149,18 @@
                     class="app-nav-link<%= current_path.startsWith('/entries/inbox') ? ' active' : '' %>"
                     href="/entries/inbox/"
                   >
-                    Inbox<% if (inbox_pending_count) { %><span class="app-nav-count tabular-nums">(<%= inbox_pending_count %>)</span><% } %>
+                    <i class="bi bi-inbox app-nav-icon" aria-hidden="true"></i>
+                    <span>Inbox<% if (inbox_pending_count) { %><span class="app-nav-count tabular-nums ms-1">(<%= inbox_pending_count %>)</span><% } %></span>
                   </a>
                 </li>
                 <li class="nav-item">
                   <a
                     class="app-nav-link<%= current_path.startsWith('/tarefas') ? ' active' : '' %>"
                     href="/tarefas/"
-                  >Tarefas</a>
+                  >
+                    <i class="bi bi-kanban app-nav-icon" aria-hidden="true"></i>
+                    <span>Tarefas</span>
+                  </a>
                 </li>
               </ul>
 
