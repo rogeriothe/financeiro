@@ -42,7 +42,7 @@
     {% for option in form.forma_pagamento %}
       <label class="quick-tile">
         {{ option.tag }}
-        <i class="bi {% if option.data.value == 'PIX' %}bi-qr-code{% elif option.data.value == 'Espécie' %}bi-cash-stack{% elif option.data.value == 'Crédito' %}bi-credit-card{% else %}bi-credit-card-2-front{% endif %}"></i>
+        <i class="bi {% if option.data.value == 'PIX' %}bi-qr-code{% elif option.data.value == 'Espécie' %}bi-cash-stack{% elif option.data.value == 'Crédito' %}bi-credit-card{% elif option.data.value == 'Boleto' %}bi-upc-scan{% else %}bi-credit-card-2-front{% endif %}"></i>
         <span>{{ option.choice_label }}</span>
       </label>
     {% endfor %}

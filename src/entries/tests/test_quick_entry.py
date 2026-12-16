@@ -42,6 +42,11 @@ class QuickEntryViewTests(TestCase):
         self.assertEqual(entry.original_value, Decimal("-12.50"))
         self.assertIsNone(entry.payment_date)
 
+    def test_accepts_boleto(self) -> None:
+        self.assertContains(self.client.get(self.url), 'value="Boleto"')
+        self.client.post(self.url, {**self.payload, "forma_pagamento": "Boleto"})
+        self.assertEqual(Entry.objects.get().forma_pagamento, "Boleto")
+
     def test_pago_settles_entry(self) -> None:
         self.client.post(self.url, {**self.payload, "tipo_lancamento": "receber", "pago": "on"})
         entry = Entry.objects.get()

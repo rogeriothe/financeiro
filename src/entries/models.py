@@ -41,6 +41,7 @@ class Entry(models.Model):
         CASH = "Espécie", "Espécie"
         CREDIT = "Crédito", "Crédito"
         DEBIT = "Débito", "Débito"
+        BOLETO = "Boleto", "Boleto"
 
     description = models.CharField("Descrição", max_length=255)
     category = models.ForeignKey(

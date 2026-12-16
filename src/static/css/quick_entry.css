@@ -24,6 +24,11 @@
   cursor: pointer;
 }
 
+/* Com quantidade ímpar de opções, a última ocupa a linha inteira. */
+.quick-grid .quick-tile:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 /* O input cobre o bloco inteiro; o estado visual vem do :has(). */
 .quick-tile input {
   position: absolute;
