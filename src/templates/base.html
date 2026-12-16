@@ -7,16 +7,16 @@
       name="viewport"
       content="width=device-width, initial-scale=1, shrink-to-fit=no"
     />
-    <title>{% block title %}Maneki-neko{% endblock %}</title>
+    <title>{% block title %}Maneki-Neko{% endblock %}</title>
     <link rel="icon" type="image/jpeg" href="{% static 'images/maneki_neko_logo.jpg' %}" />
     <meta
       name="description"
-      content="Maneki-neko — aplicação web para gestão de contas a pagar e receber, cartões de crédito, faturas, inbox e quadro de tarefas."
+      content="Maneki-Neko — aplicação web para gestão de contas a pagar e receber, cartões de crédito, faturas, inbox e quadro de tarefas."
     />
-    <meta property="og:title" content="Maneki-neko" />
+    <meta property="og:title" content="Maneki-Neko" />
     <meta
       property="og:description"
-      content="Maneki-neko — aplicação web para gestão de contas a pagar e receber, cartões de crédito, faturas, inbox e quadro de tarefas."
+      content="Maneki-Neko — aplicação web para gestão de contas a pagar e receber, cartões de crédito, faturas, inbox e quadro de tarefas."
     />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -45,13 +45,13 @@
           <a class="app-brand" href="{% url 'home' %}">
             <img
               src="{% static 'images/maneki_neko_logo.jpg' %}"
-              alt="Logo Maneki-neko"
+              alt="Logo Maneki-Neko"
               class="app-brand-logo"
               width="36"
               height="36"
               referrerpolicy="no-referrer"
             />
-            <span>Maneki-neko</span>
+            <span>Maneki-Neko</span>
           </a>
 
           {% if user.is_authenticated %}

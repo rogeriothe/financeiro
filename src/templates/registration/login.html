@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}Entrar | Maneki-neko{% endblock %}
+{% block title %}Entrar | Maneki-Neko{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center py-4 py-md-5">
@@ -10,13 +10,13 @@
       <div class="mb-4 text-center">
         <img
           src="{% static 'images/maneki_neko_logo.jpg' %}"
-          alt="Logo Maneki-neko"
+          alt="Logo Maneki-Neko"
           class="login-logo"
           width="192"
           height="120"
         />
         <h1 class="h4 fw-bold mb-1 agenda-month-title">Acessar sua conta</h1>
-        <p class="small text-muted mb-0">Informe suas credenciais para continuar no Maneki-neko.</p>
+        <p class="small text-muted mb-0">Informe suas credenciais para continuar no Maneki-Neko.</p>
       </div>
 
       <form method="post" action="{% url 'login' %}" novalidate>{% csrf_token %}
