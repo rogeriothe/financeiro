@@ -1,0 +1,103 @@
+<%- include("../../partials/header", { title: "Inbox" }) %>
+
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h4 class="mb-0">Inbox</h4>
+    <div class="btn-group btn-group-sm" role="group">
+      <% for (const f of filters) { %>
+        <a
+          class="btn btn-outline-primary<%= f.value === selected_filter ? ' active' : '' %>"
+          href="/entries/inbox/?filter=<%= f.value %>"
+        ><%= f.label %></a>
+      <% } %>
+    </div>
+  </div>
+
+  <div class="card shadow-sm mb-5">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead>
+          <tr>
+            <th>Recebido em</th>
+            <th>Origem</th>
+            <th>Comprovante</th>
+            <th>Descrição</th>
+            <th class="text-end">Valor</th>
+            <th>Data da transação</th>
+            <th>IA</th>
+            <th>Situação</th>
+            <th class="text-end">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          <% if (items && items.length > 0) { %>
+            <% for (const item of items) { %>
+              <tr>
+                <td class="text-nowrap"><%= formatDateTimeBR(item.received_at) %></td>
+                <td><%= item.source_display %></td>
+                <td>
+                  <% if (item.attachment) { %>
+                    <i class="bi bi-paperclip"></i>
+                    <%= item.attachment_is_image ? "imagem" : "arquivo" %>
+                  <% } else { %>
+                    <span class="text-muted">texto</span>
+                  <% } %>
+                </td>
+                <td>
+                  <%= item.description || item.recipient_name || "—" %>
+                  <% if (item.original_text) { %>
+                    <div class="small text-muted text-truncate" style="max-width: 22rem;">
+                      <%= item.original_text %>
+                    </div>
+                  <% } %>
+                </td>
+                <td class="text-end text-nowrap">
+                  <% if (item.amount !== null) { %>R$ <%= formatCurrency(item.amount) %><% } else { %>—<% } %>
+                </td>
+                <td class="text-nowrap">
+                  <%= item.transaction_date ? formatDateBR(item.transaction_date) : "—" %>
+                </td>
+                <td>
+                  <% if (item.ai_status === "processed") { %>
+                    <span class="badge text-bg-success">Analisado</span>
+                  <% } else if (item.ai_status === "error") { %>
+                    <span class="badge text-bg-danger">Erro</span>
+                  <% } else if (item.ai_status === "processing") { %>
+                    <span class="badge text-bg-info">Processando</span>
+                  <% } else { %>
+                    <span class="badge text-bg-secondary">Não analisado</span>
+                  <% } %>
+                </td>
+                <td>
+                  <% if (item.status === "imported") { %>
+                    <span class="badge text-bg-primary">Importado</span>
+                  <% } else if (item.status === "discarded") { %>
+                    <span class="badge text-bg-secondary">Descartado</span>
+                  <% } else { %>
+                    <span class="badge text-bg-warning">Pendente</span>
+                  <% } %>
+                </td>
+                <td class="text-end text-nowrap">
+                  <a class="btn btn-sm btn-outline-primary" href="/entries/inbox/<%= item.id %>/">
+                    Revisar
+                  </a>
+                  <% if (!item.is_imported && item.status !== "discarded") { %>
+                    <form method="post" action="/entries/inbox/<%= item.id %>/discard/" class="d-inline">
+                      <button type="submit" class="btn btn-sm btn-outline-secondary">Descartar</button>
+                    </form>
+                  <% } %>
+                </td>
+              </tr>
+            <% } %>
+          <% } else { %>
+            <tr>
+              <td colspan="9" class="text-center text-muted py-4">
+                Nenhum item nesta visão da Inbox.
+              </td>
+            </tr>
+          <% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+<%- include("../../partials/footer") %>

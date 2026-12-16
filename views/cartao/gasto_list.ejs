@@ -1,0 +1,419 @@
+<%- include("../partials/header", { title: "Gastos do cartão" }) %>
+
+  <div
+    class="row g-4 align-items-start mb-5"
+    id="gastos-layout"
+    data-start-visible="<%= form_visible ? 'true' : 'false' %>"
+  >
+    <div class="col-lg-4<%= !form_visible ? ' d-none' : '' %>" id="gasto-form-column">
+      <div class="card shadow-sm">
+        <div class="card-header">
+          <h5 class="mb-0"><%= editing_gasto ? "Editar gasto" : "Novo gasto" %></h5>
+        </div>
+        <div class="card-body">
+          <div id="gasto-form">
+            <form method="post" action="<%= form_action %>" novalidate>
+              <div class="mb-3">
+                <label class="form-label" for="id_cartao">Cartão</label>
+                <select name="cartao" id="id_cartao" class="form-select" required>
+                  <option value="">---------</option>
+                  <% for (const c of cartoes) { %>
+                    <option value="<%= c.id %>" <%= form_values.cartao === String(c.id) ? "selected" : "" %>>
+                      <%= c.nome_apelido %>
+                    </option>
+                  <% } %>
+                </select>
+                <% for (const err of (form_errors.cartao || [])) { %>
+                  <div class="text-danger small"><%= err %></div>
+                <% } %>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_categoria">Categoria</label>
+                <select name="categoria" id="id_categoria" class="form-select" required>
+                  <option value="">---------</option>
+                  <% for (const cat of categorias) { %>
+                    <option value="<%= cat.id %>" <%= form_values.categoria === String(cat.id) ? "selected" : "" %>>
+                      <%= cat.description %>
+                    </option>
+                  <% } %>
+                </select>
+                <% for (const err of (form_errors.categoria || [])) { %>
+                  <div class="text-danger small"><%= err %></div>
+                <% } %>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_cost_center">Centro de custo</label>
+                <select name="cost_center" id="id_cost_center" class="form-select">
+                  <option value="">---------</option>
+                  <% for (const cc of cost_centers) { %>
+                    <option value="<%= cc.id %>" <%= form_values.cost_center === String(cc.id) ? "selected" : "" %>>
+                      <%= cc.description %>
+                    </option>
+                  <% } %>
+                </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_data_compra">Data da compra</label>
+                <input
+                  type="datetime-local"
+                  name="data_compra"
+                  id="id_data_compra"
+                  class="form-control"
+                  value="<%= form_values.data_compra %>"
+                  required
+                />
+                <% for (const err of (form_errors.data_compra || [])) { %>
+                  <div class="text-danger small"><%= err %></div>
+                <% } %>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_descricao">Descrição</label>
+                <input
+                  type="text"
+                  name="descricao"
+                  id="id_descricao"
+                  class="form-control"
+                  placeholder="Ex.: Mercado"
+                  value="<%= form_values.descricao %>"
+                  required
+                />
+                <% for (const err of (form_errors.descricao || [])) { %>
+                  <div class="text-danger small"><%= err %></div>
+                <% } %>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_valor_total">Valor total</label>
+                <input
+                  type="number"
+                  name="valor_total"
+                  id="id_valor_total"
+                  class="form-control"
+                  step="0.01"
+                  min="0.01"
+                  value="<%= form_values.valor_total %>"
+                  required
+                />
+                <% for (const err of (form_errors.valor_total || [])) { %>
+                  <div class="text-danger small"><%= err %></div>
+                <% } %>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_parcela_atual">Parcela atual</label>
+                <input
+                  type="number"
+                  name="parcela_atual"
+                  id="id_parcela_atual"
+                  class="form-control"
+                  min="1"
+                  value="<%= form_values.parcela_atual %>"
+                  required
+                />
+                <% for (const err of (form_errors.parcela_atual || [])) { %>
+                  <div class="text-danger small"><%= err %></div>
+                <% } %>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_total_parcelas">Total de parcelas</label>
+                <input
+                  type="number"
+                  name="total_parcelas"
+                  id="id_total_parcelas"
+                  class="form-control"
+                  min="1"
+                  value="<%= form_values.total_parcelas %>"
+                  required
+                />
+                <% for (const err of (form_errors.total_parcelas || [])) { %>
+                  <div class="text-danger small"><%= err %></div>
+                <% } %>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="id_observacao">Observação</label>
+                <textarea name="observacao" id="id_observacao" class="form-control" rows="3"><%= form_values.observacao %></textarea>
+              </div>
+              <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary">
+                  <%= editing_gasto ? "Atualizar" : "Salvar" %>
+                </button>
+                <a href="/cartao/gastos/" class="btn btn-outline-secondary">Cancelar</a>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-<%= form_visible ? '8' : '12' %>" id="gastos-column">
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <div class="d-flex gap-2">
+          <button
+            type="button"
+            class="btn btn-primary<%= form_visible ? ' d-none' : '' %>"
+            id="toggle-gasto-form-btn"
+          >
+            Novo
+          </button>
+          <button type="button" class="btn btn-outline-primary" id="toggle-import-form-btn">
+            Importar fatura PDF
+          </button>
+        </div>
+        <form method="get" action="/cartao/gastos/" class="ms-auto">
+          <div class="row g-2">
+            <div class="col-12 col-md">
+              <input
+                type="search"
+                name="q"
+                class="form-control"
+                placeholder="Buscar descrição..."
+                value="<%= search_query %>"
+              />
+            </div>
+            <div class="col-12 col-md-auto">
+              <select name="cartao" class="form-select">
+                <option value="">Todos os cartões</option>
+                <% for (const c of cartoes) { %>
+                  <option value="<%= c.id %>" <%= selected_cartao === String(c.id) ? "selected" : "" %>>
+                    <%= c.nome_apelido %>
+                  </option>
+                <% } %>
+              </select>
+            </div>
+            <div class="col-12 col-md-auto">
+              <select name="categoria" class="form-select">
+                <option value="">Todas categorias</option>
+                <% for (const cat of categorias) { %>
+                  <option value="<%= cat.id %>" <%= selected_categoria === String(cat.id) ? "selected" : "" %>>
+                    <%= cat.description %>
+                  </option>
+                <% } %>
+              </select>
+            </div>
+            <div class="col-12 col-md-auto">
+              <select name="competencia" class="form-select">
+                <option value="">Todas competências</option>
+                <% for (const comp of competencias) { %>
+                  <option value="<%= comp %>" <%= selected_competencia === comp ? "selected" : "" %>>
+                    <%= comp %>
+                  </option>
+                <% } %>
+              </select>
+            </div>
+            <input type="hidden" name="sort" value="<%= sort_by %>" />
+            <input type="hidden" name="dir" value="<%= sort_direction %>" />
+            <div class="col-12 col-md-auto">
+              <button class="btn btn-outline-secondary w-100" type="submit">Filtrar</button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <div class="card shadow-sm mb-3 d-none" id="import-form-card">
+        <div class="card-header">
+          <h5 class="mb-0">Importar fatura PDF</h5>
+        </div>
+        <div class="card-body">
+          <form method="post" action="/cartao/gastos/import/" enctype="multipart/form-data" novalidate>
+            <div class="mb-3">
+              <label class="form-label" for="import_cartao">Cartão</label>
+              <select name="cartao" id="import_cartao" class="form-select" required>
+                <option value="">Selecione um cartão</option>
+                <% for (const c of cartoes) { %>
+                  <option value="<%= c.id %>"><%= c.nome_apelido %></option>
+                <% } %>
+              </select>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="import_pdf">PDF da fatura</label>
+              <input type="file" name="pdf_file" id="import_pdf" class="form-control" accept="application/pdf" required />
+            </div>
+            <button type="submit" class="btn btn-outline-primary w-100">Importar PDF</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-md-4">
+          <div class="card shadow-sm">
+            <div class="card-body">
+              <small class="text-muted d-block">Limite total</small>
+              <strong>R$ <%= formatCurrency(limite_total, true) %></strong>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="card shadow-sm">
+            <div class="card-body">
+              <small class="text-muted d-block">Limite utilizado</small>
+              <strong>R$ <%= formatCurrency(limite_utilizado, true) %></strong>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="card shadow-sm">
+            <div class="card-body">
+              <small class="text-muted d-block">Página atual</small>
+              <strong>R$ <%= formatCurrency(total_gastos, true) %></strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mt-4">
+        <div class="card-header">
+          <h5 class="mb-0">Gastos</h5>
+        </div>
+        <div class="card-body p-0">
+          <div id="gastos-table" class="table-responsive">
+            <table class="table table-striped align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th style="width: 120px;">
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.data_compra %>">
+                      Compra<% if (sort_by === "data_compra") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th>
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.descricao %>">
+                      Descrição<% if (sort_by === "descricao") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th style="width: 100px;">
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.cartao %>">
+                      Cartão<% if (sort_by === "cartao") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th style="width: 120px;">
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.categoria %>">
+                      Categoria<% if (sort_by === "categoria") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th style="width: 120px;">
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.cost_center %>">
+                      Centro de custo<% if (sort_by === "cost_center") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th style="width: 100px;">
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.competencia %>">
+                      Competência<% if (sort_by === "competencia") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th style="width: 80px;">
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.parcela_atual %>">
+                      Parcela<% if (sort_by === "parcela_atual") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th class="text-end" style="width: 100px;">
+                    <a class="link-dark text-decoration-none" href="?<%= sort_links.valor_total %>">
+                      Valor<% if (sort_by === "valor_total") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+                    </a>
+                  </th>
+                  <th style="width: 120px;"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <% if (gastos && gastos.length > 0) { %>
+                  <% for (const gasto of gastos) { %>
+                    <tr>
+                      <td><%= formatDateTimeBR(gasto.data_compra) %></td>
+                      <td><%= gasto.descricao %></td>
+                      <td><%= gasto.cartao.nome_apelido %></td>
+                      <td><%= gasto.categoria.description %></td>
+                      <td><%= gasto.cost_center ? gasto.cost_center.description : "—" %></td>
+                      <td><%= gasto.competencia_label %></td>
+                      <td><%= gasto.parcela_atual %>/<%= gasto.total_parcelas %></td>
+                      <td class="text-end">R$ <%= formatCurrency(gasto.valor_total, true) %></td>
+                      <td class="text-end">
+                        <div class="d-inline-flex gap-2">
+                          <a href="/cartao/gastos/<%= gasto.id %>/edit/" class="btn btn-sm btn-outline-primary">Editar</a>
+                          <form method="post" action="/cartao/gastos/<%= gasto.id %>/delete/">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Excluir</button>
+                          </form>
+                        </div>
+                      </td>
+                    </tr>
+                  <% } %>
+                <% } else { %>
+                  <tr>
+                    <td colspan="9" class="text-center text-muted py-4">Nenhum gasto cadastrado.</td>
+                  </tr>
+                <% } %>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <% if (page_obj && page_obj.numPages > 1) { %>
+          <div class="card-footer bg-body-tertiary">
+            <nav aria-label="Paginação de gastos">
+              <ul class="pagination justify-content-end mb-0">
+                <li class="page-item<%= page_obj.number === 1 ? ' disabled' : '' %>">
+                  <a class="page-link" href="<%= page_obj.number !== 1 ? '?' + pagination_links.first : '#' %>">Primeiro</a>
+                </li>
+                <li class="page-item<%= !page_obj.hasPrevious ? ' disabled' : '' %>">
+                  <a class="page-link" href="<%= page_obj.hasPrevious ? '?' + pagination_links.previous : '#' %>">Anterior</a>
+                </li>
+                <% for (const p of pagination_links.pages) { %>
+                  <li class="page-item<%= p.number === page_obj.number ? ' active' : '' %>">
+                    <a class="page-link" href="?<%= p.link %>"><%= p.number %></a>
+                  </li>
+                <% } %>
+                <li class="page-item<%= !page_obj.hasNext ? ' disabled' : '' %>">
+                  <a class="page-link" href="<%= page_obj.hasNext ? '?' + pagination_links.next : '#' %>">Próxima</a>
+                </li>
+                <li class="page-item<%= page_obj.number === page_obj.numPages ? ' disabled' : '' %>">
+                  <a class="page-link" href="<%= page_obj.number !== page_obj.numPages ? '?' + pagination_links.last : '#' %>">Última</a>
+                </li>
+              </ul>
+            </nav>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const layout = document.getElementById("gastos-layout");
+      const formColumn = document.getElementById("gasto-form-column");
+      const gastosColumn = document.getElementById("gastos-column");
+      const toggleBtn = document.getElementById("toggle-gasto-form-btn");
+      const importCard = document.getElementById("import-form-card");
+      const importToggleBtn = document.getElementById("toggle-import-form-btn");
+      if (!layout || !formColumn || !gastosColumn || !toggleBtn || !importCard || !importToggleBtn) {
+        return;
+      }
+
+      const showForm = () => {
+        formColumn.classList.remove("d-none");
+        gastosColumn.classList.remove("col-lg-12");
+        gastosColumn.classList.add("col-lg-8");
+        toggleBtn.classList.add("d-none");
+        const firstInput = formColumn.querySelector(
+          "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])"
+        );
+        if (firstInput) {
+          firstInput.focus();
+        }
+      };
+
+      const hideForm = () => {
+        formColumn.classList.add("d-none");
+        gastosColumn.classList.remove("col-lg-8");
+        gastosColumn.classList.add("col-lg-12");
+        toggleBtn.classList.remove("d-none");
+        toggleBtn.textContent = "Novo";
+      };
+
+      if (layout.dataset.startVisible === "true") {
+        showForm();
+      } else {
+        hideForm();
+      }
+
+      toggleBtn.addEventListener("click", showForm);
+      importToggleBtn.addEventListener("click", function () {
+        importCard.classList.toggle("d-none");
+      });
+    })();
+  </script>
+
+<%- include("../partials/footer") %>

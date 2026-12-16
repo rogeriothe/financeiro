@@ -1,0 +1,247 @@
+<%- include("../../partials/header", { title: "Revisar item da Inbox" }) %>
+
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h4 class="mb-0">Revisar item #<%= item.id %></h4>
+    <div class="d-flex gap-2">
+      <a class="btn btn-sm btn-outline-secondary" href="/entries/inbox/">Voltar</a>
+      <% if (!item.is_imported) { %>
+        <form method="post" action="/entries/inbox/<%= item.id %>/reprocess/">
+          <button type="submit" class="btn btn-sm btn-outline-primary">Reprocessar IA</button>
+        </form>
+        <form method="post" action="/entries/inbox/<%= item.id %>/discard/">
+          <button type="submit" class="btn btn-sm btn-outline-secondary">Descartar</button>
+        </form>
+      <% } %>
+    </div>
+  </div>
+
+  <% if (item.is_imported) { %>
+    <div class="alert alert-primary">
+      Item já importado
+      <% if (item.imported_entry) { %>
+        como o lançamento
+        <a href="/entries/<%= item.imported_entry.id %>/edit/"><%= item.imported_entry.description %></a>
+      <% } %>
+      <% if (item.imported_at) { %>
+        em <%= formatDateTimeBR(item.imported_at) %>.
+      <% } %>
+    </div>
+  <% } %>
+
+  <% if (item.ai_status === "error") { %>
+    <div class="alert alert-warning">
+      A análise automática falhou (<%= item.ai_error.slice(0, 180) %>).
+      O comprovante continua disponível para revisão manual.
+    </div>
+  <% } %>
+
+  <% if (similar_entries && similar_entries.length > 0) { %>
+    <div class="alert alert-warning">
+      ⚠️ Existem lançamentos semelhantes:
+      <ul class="mb-0">
+        <% for (const entry of similar_entries) { %>
+          <li>
+            <%= entry.description %> — R$ <%= formatCurrency(entry.original_value_abs) %>
+            em <%= formatDateBR(entry.due_date) %>
+          </li>
+        <% } %>
+      </ul>
+    </div>
+  <% } %>
+
+  <div class="row g-4 align-items-start mb-5">
+    <div class="col-lg-5">
+      <div class="card shadow-sm mb-3">
+        <div class="card-header"><h6 class="mb-0">Comprovante original</h6></div>
+        <div class="card-body">
+          <% if (item.attachment) { %>
+            <div class="small text-muted">
+              <%= item.original_filename || item.attachment %> · <%= item.mime_type || "—" %>
+            </div>
+          <% } else { %>
+            <p class="text-muted mb-0">Item sem arquivo anexado.</p>
+          <% } %>
+          <% if (item.original_text) { %>
+            <hr />
+            <div class="small"><strong>Texto recebido:</strong> <%= item.original_text %></div>
+          <% } %>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-header"><h6 class="mb-0">Sugestões da Inbox</h6></div>
+        <div class="card-body">
+          <form method="post" action="/entries/inbox/<%= item.id %>/draft/">
+            <div class="mb-2">
+              <label class="form-label" for="draft_description">Descrição</label>
+              <input type="text" id="draft_description" name="description" class="form-control" value="<%= item.description %>" />
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="draft_recipient">Destinatário</label>
+              <input type="text" id="draft_recipient" name="recipient_name" class="form-control" value="<%= item.recipient_name %>" />
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="draft_amount">Valor</label>
+              <input type="number" step="0.01" id="draft_amount" name="amount" class="form-control" value="<%= item.amount !== null ? item.amount.toFixed(2) : '' %>" />
+              <div class="form-text">Valor absoluto; o tipo define se é despesa ou receita.</div>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="draft_date">Data da transação</label>
+              <input type="date" id="draft_date" name="transaction_date" class="form-control" value="<%= item.transaction_date || '' %>" />
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="draft_type">Tipo</label>
+              <select id="draft_type" name="transaction_type" class="form-select">
+                <option value="">---------</option>
+                <option value="expense" <%= item.transaction_type === "expense" ? "selected" : "" %>>Despesa</option>
+                <option value="income" <%= item.transaction_type === "income" ? "selected" : "" %>>Receita</option>
+              </select>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="draft_pm">Forma de pagamento</label>
+              <select id="draft_pm" name="payment_method" class="form-select">
+                <option value="">---------</option>
+                <% for (const pm of payment_methods) { %>
+                  <option value="<%= pm %>" <%= item.payment_method === pm ? "selected" : "" %>><%= pm %></option>
+                <% } %>
+              </select>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="draft_cat">Categoria</label>
+              <select id="draft_cat" name="category" class="form-select">
+                <option value="">---------</option>
+                <% for (const cat of categories) { %>
+                  <option value="<%= cat.id %>" <%= item.category_id === cat.id ? "selected" : "" %>><%= cat.description %></option>
+                <% } %>
+              </select>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="draft_cc">Centro de custo</label>
+              <select id="draft_cc" name="cost_center" class="form-select">
+                <option value="">---------</option>
+                <% for (const cc of cost_centers) { %>
+                  <option value="<%= cc.id %>" <%= item.cost_center_id === cc.id ? "selected" : "" %>><%= cc.description %></option>
+                <% } %>
+              </select>
+            </div>
+            <% if (!item.is_imported) { %>
+              <button type="submit" class="btn btn-outline-primary btn-sm mt-2">Salvar sugestões</button>
+            <% } %>
+          </form>
+          <hr />
+          <dl class="row small mb-0">
+            <dt class="col-6">Origem</dt><dd class="col-6"><%= item.source_display %></dd>
+            <dt class="col-6">Recebido em</dt><dd class="col-6"><%= formatDateTimeBR(item.received_at) %></dd>
+            <dt class="col-6">Status da IA</dt><dd class="col-6"><%= item.ai_status_display %></dd>
+            <dt class="col-6">Provedor</dt><dd class="col-6"><%= item.ai_provider || "—" %></dd>
+            <dt class="col-6">Modelo</dt><dd class="col-6"><%= item.ai_model || "—" %></dd>
+            <dt class="col-6">Confiança</dt><dd class="col-6"><%= item.ai_confidence !== null ? item.ai_confidence : "—" %></dd>
+            <dt class="col-6">Editado manualmente</dt>
+            <dd class="col-6"><%= item.manually_edited_at ? formatDateTimeBR(item.manually_edited_at) : "não" %></dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="card shadow-sm">
+        <div class="card-header"><h6 class="mb-0">Importar lançamento</h6></div>
+        <div class="card-body">
+          <% if (item.is_imported) { %>
+            <p class="text-muted mb-0">Este item já gerou um lançamento.</p>
+          <% } else { %>
+            <ul class="nav nav-tabs mb-3" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link<%= link_is_default ? ' active' : '' %>"
+                  data-bs-toggle="tab"
+                  data-bs-target="#tab-vincular"
+                  type="button"
+                  role="tab"
+                >
+                  Vincular a lançamento em aberto
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link<%= !link_is_default ? ' active' : '' %>"
+                  data-bs-toggle="tab"
+                  data-bs-target="#tab-novo"
+                  type="button"
+                  role="tab"
+                >
+                  Criar novo lançamento
+                </button>
+              </li>
+            </ul>
+
+            <div class="tab-content">
+              <div
+                class="tab-pane fade<%= link_is_default ? ' show active' : '' %>"
+                id="tab-vincular"
+                role="tabpanel"
+              >
+                <% if (has_open_entries) { %>
+                  <form method="post" action="/entries/inbox/<%= item.id %>/link/">
+                    <div class="mb-2">
+                      <label class="form-label" for="link_entry">Lançamento em aberto</label>
+                      <select name="entry" id="link_entry" class="form-select">
+                        <option value="">Selecione um lançamento…</option>
+                        <% for (const oe of open_entries) { %>
+                          <option value="<%= oe.id %>" <%= link_values.entry === String(oe.id) ? "selected" : "" %>>
+                            <%= oe.description %> — R$ <%= formatCurrency(oe.original_value_abs) %> · venc. <%= formatDateBR(oe.due_date) %>
+                          </option>
+                        <% } %>
+                      </select>
+                      <% for (const err of (link_errors.entry || [])) { %>
+                        <div class="text-danger small"><%= err %></div>
+                      <% } %>
+                    </div>
+                    <div class="mb-2">
+                      <label class="form-label" for="link_payment_date">Data de pagamento</label>
+                      <input type="date" name="payment_date" id="link_payment_date" class="form-control" value="<%= link_values.payment_date %>" />
+                      <% for (const err of (link_errors.payment_date || [])) { %>
+                        <div class="text-danger small"><%= err %></div>
+                      <% } %>
+                    </div>
+                    <div class="mb-2">
+                      <label class="form-label" for="link_received_value">Valor recebido/pago</label>
+                      <input type="number" step="0.01" min="0.01" name="received_value" id="link_received_value" class="form-control" value="<%= link_values.received_value %>" />
+                      <div class="form-text">Informe o valor sem sinal; o sinal segue o lançamento escolhido.</div>
+                      <% for (const err of (link_errors.received_value || [])) { %>
+                        <div class="text-danger small"><%= err %></div>
+                      <% } %>
+                    </div>
+                    <button type="submit" class="btn btn-primary mt-2">Vincular e liquidar</button>
+                  </form>
+                  <small class="text-muted d-block mt-2">
+                    O lançamento escolhido é liquidado e recebe o comprovante da Inbox.
+                  </small>
+                <% } else { %>
+                  <p class="text-muted mb-0">
+                    Não há lançamentos em aberto disponíveis para vínculo.
+                  </p>
+                <% } %>
+              </div>
+
+              <div
+                class="tab-pane fade<%= !link_is_default ? ' show active' : '' %>"
+                id="tab-novo"
+                role="tabpanel"
+              >
+                <form method="post" action="/entries/inbox/<%= item.id %>/import/" enctype="multipart/form-data">
+                  <%- include("../partials/entry_form_fields") %>
+                  <button type="submit" class="btn btn-primary mt-2">Importar lançamento</button>
+                </form>
+                <small class="text-muted d-block mt-2">
+                  O comprovante da Inbox é anexado automaticamente ao lançamento.
+                </small>
+              </div>
+            </div>
+          <% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<%- include("../../partials/footer") %>

@@ -1,0 +1,187 @@
+<div class="card-body p-0">
+  <div id="entries-table" class="table-responsive">
+    <table class="table table-striped align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.description %>">
+              Descrição<% if (sort_by === "description") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th style="width: 120px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.category %>">
+              Categoria<% if (sort_by === "category") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th style="width: 120px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.cost_center %>">
+              Centro de custo<% if (sort_by === "cost_center") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th style="width: 80px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.kind %>">
+              Tipo<% if (sort_by === "kind") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th class="text-end" style="width: 100px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.original_value %>">
+              Valor original<% if (sort_by === "original_value") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th class="text-end" style="width: 100px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.received_value %>">
+              Valor recebido<% if (sort_by === "received_value") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th style="width: 100px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.due_date %>">
+              Vencimento<% if (sort_by === "due_date") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th style="width: 100px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.payment_date %>">
+              Pagamento<% if (sort_by === "payment_date") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th style="width: 80px;">
+            <a class="link-dark text-decoration-none" href="?<%= sort_links.status %>">
+              Status<% if (sort_by === "status") { %> <%- sort_direction === "asc" ? "&uarr;" : "&darr;" %><% } %>
+            </a>
+          </th>
+          <th style="width: 90px;"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <% if (entries && entries.length > 0) { %>
+          <% for (const entry of entries) { %>
+            <tr id="entry-row-<%= entry.id %>">
+              <td class="fw-semibold"><%= entry.description %></td>
+              <td><%= entry.category.description %></td>
+              <td><%= entry.cost_center ? entry.cost_center.description : "—" %></td>
+              <td>
+                <span class="badge <%= entry.original_value >= 0 ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' %>" title="<%= entry.kind %>">
+                  <%- entry.original_value >= 0 ? "&#9650;" : "&#9660;" %>
+                </span>
+              </td>
+              <td class="text-end">
+                R$ <%= formatCurrency(entry.original_value) %>
+              </td>
+              <td class="text-end">
+                <% if (entry.received_value !== null) { %>
+                  R$ <%= formatCurrency(entry.received_value) %>
+                <% } else { %>
+                  <span class="text-muted">—</span>
+                <% } %>
+              </td>
+              <td><%= formatDateBR(entry.due_date) %></td>
+              <td>
+                <% if (entry.payment_date) { %>
+                  <%= formatDateBR(entry.payment_date) %>
+                <% } else { %>
+                  <span class="text-muted">—</span>
+                <% } %>
+              </td>
+              <td>
+                <span class="badge <%= entry.payment_date ? 'bg-primary-subtle text-primary' : 'bg-warning-subtle text-warning' %>">
+                  <%= entry.status %>
+                </span>
+              </td>
+              <td class="text-end">
+                <div class="d-flex justify-content-end gap-1">
+                  <a
+                    class="btn btn-outline-secondary btn-sm"
+                    href="/entries/<%= entry.id %>/edit/"
+                    title="Editar"
+                    aria-label="Editar"
+                  >
+                    <i class="bi bi-pencil-square"></i>
+                  </a>
+                  <form method="post" action="/entries/<%= entry.id %>/clone/" class="d-inline">
+                    <button
+                      class="btn btn-outline-primary btn-sm"
+                      type="submit"
+                      title="Clonar"
+                      aria-label="Clonar"
+                    >
+                      <i class="bi bi-files"></i>
+                    </button>
+                  </form>
+                  <form method="post" action="/entries/<%= entry.id %>/delete/" class="d-inline">
+                    <button
+                      class="btn btn-outline-danger btn-sm"
+                      type="submit"
+                      title="Excluir"
+                      aria-label="Excluir"
+                      onclick="return confirm('Deseja remover o lançamento?');"
+                    >
+                      <i class="bi bi-trash"></i>
+                    </button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          <% } %>
+        <% } else { %>
+          <tr>
+            <td colspan="10" class="text-center text-muted py-4">
+              Nenhum lançamento cadastrado.
+            </td>
+          </tr>
+        <% } %>
+      </tbody>
+    </table>
+  </div>
+</div>
+<% if (page_obj && page_obj.numPages > 1) { %>
+  <div class="card-footer bg-body-tertiary">
+    <nav aria-label="Paginação de lançamentos">
+      <ul class="pagination justify-content-end mb-0">
+        <li class="page-item<%= page_obj.number === 1 ? ' disabled' : '' %>">
+          <a
+            class="page-link"
+            href="<%= page_obj.number !== 1 ? '?' + pagination_links.first : '#' %>"
+            tabindex="<%= page_obj.number !== 1 ? '0' : '-1' %>"
+            aria-label="Primeira página"
+          >
+            Primeiro
+          </a>
+        </li>
+        <li class="page-item<%= !page_obj.hasPrevious ? ' disabled' : '' %>">
+          <a
+            class="page-link"
+            href="<%= page_obj.hasPrevious ? '?' + pagination_links.previous : '#' %>"
+            tabindex="<%= page_obj.hasPrevious ? '0' : '-1' %>"
+            aria-label="Página anterior"
+          >
+            Anterior
+          </a>
+        </li>
+        <% for (const p of pagination_links.pages) { %>
+          <li class="page-item<%= p.number === page_obj.number ? ' active' : '' %>">
+            <a class="page-link" href="?<%= p.link %>"><%= p.number %></a>
+          </li>
+        <% } %>
+        <li class="page-item<%= !page_obj.hasNext ? ' disabled' : '' %>">
+          <a
+            class="page-link"
+            href="<%= page_obj.hasNext ? '?' + pagination_links.next : '#' %>"
+            tabindex="<%= page_obj.hasNext ? '0' : '-1' %>"
+            aria-label="Próxima página"
+          >
+            Próxima
+          </a>
+        </li>
+        <li class="page-item<%= page_obj.number === page_obj.numPages ? ' disabled' : '' %>">
+          <a
+            class="page-link"
+            href="<%= page_obj.number !== page_obj.numPages ? '?' + pagination_links.last : '#' %>"
+            tabindex="<%= page_obj.number !== page_obj.numPages ? '0' : '-1' %>"
+            aria-label="Última página"
+          >
+            Última
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
+<% } %>

@@ -1,0 +1,9 @@
+<form method="post" action="<%= form_action %>" enctype="multipart/form-data" novalidate>
+  <%- include("entry_form_fields") %>
+  <div class="d-flex gap-2">
+    <button type="submit" class="btn btn-primary">
+      <%= editing_entry ? "Atualizar" : "Salvar" %>
+    </button>
+    <a class="btn btn-outline-secondary" href="/entries/">Cancelar</a>
+  </div>
+</form>

@@ -1,0 +1,68 @@
+<div class="row g-3">
+  <div class="col-sm-6 col-xl-2">
+    <div class="card border-success-subtle">
+      <div class="card-body text-success">
+        <h6 class="text-uppercase small fw-semibold">Receitas previstas</h6>
+        <p class="fs-4 mb-0">R$ <%= formatCurrency(receitas_previstas) %></p>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-2">
+    <div class="card border-success-subtle">
+      <div class="card-body text-success">
+        <h6 class="text-uppercase small fw-semibold">Receitas realizadas</h6>
+        <p class="fs-4 mb-0">R$ <%= formatCurrency(receitas_realizadas) %></p>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-2">
+    <div class="card border-danger-subtle">
+      <div class="card-body text-danger">
+        <h6 class="text-uppercase small fw-semibold">Despesas previstas</h6>
+        <p class="fs-4 mb-0">R$ <%= formatCurrency(despesas_previstas) %></p>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-2">
+    <div class="card border-danger-subtle">
+      <div class="card-body text-danger">
+        <h6 class="text-uppercase small fw-semibold">Despesas realizadas</h6>
+        <p class="fs-4 mb-0">R$ <%= formatCurrency(despesas_realizadas) %></p>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-2">
+    <% if (resultado_previsto >= 0) { %>
+      <div class="card border-success-subtle">
+        <div class="card-body text-success">
+          <h6 class="text-uppercase small fw-semibold">Resultado previsto</h6>
+          <p class="fs-4 mb-0">R$ +<%= formatCurrency(resultado_previsto) %></p>
+        </div>
+      </div>
+    <% } else { %>
+      <div class="card border-danger-subtle">
+        <div class="card-body text-danger">
+          <h6 class="text-uppercase small fw-semibold">Resultado previsto</h6>
+          <p class="fs-4 mb-0">R$ -<%= formatCurrency(Math.abs(resultado_previsto)) %></p>
+        </div>
+      </div>
+    <% } %>
+  </div>
+  <div class="col-sm-6 col-xl-2">
+    <% if (resultado_realizado >= 0) { %>
+      <div class="card border-success-subtle">
+        <div class="card-body text-success">
+          <h6 class="text-uppercase small fw-semibold">Resultado realizado</h6>
+          <p class="fs-4 mb-0">R$ +<%= formatCurrency(resultado_realizado) %></p>
+        </div>
+      </div>
+    <% } else { %>
+      <div class="card border-danger-subtle">
+        <div class="card-body text-danger">
+          <h6 class="text-uppercase small fw-semibold">Resultado realizado</h6>
+          <p class="fs-4 mb-0">R$ -<%= formatCurrency(Math.abs(resultado_realizado)) %></p>
+        </div>
+      </div>
+    <% } %>
+  </div>
+</div>

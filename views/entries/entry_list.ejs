@@ -1,0 +1,119 @@
+<%- include("../partials/header", { title: "Lançamentos financeiros" }) %>
+
+  <div
+    class="row g-4 align-items-start mb-5"
+    id="entries-layout"
+    data-start-visible="<%= form_visible ? 'true' : 'false' %>"
+  >
+    <div class="col-lg-4<%= !form_visible ? ' d-none' : '' %>" id="entry-form-column">
+      <div class="card shadow-sm">
+        <div class="card-header">
+          <h5 class="mb-0">
+            <%= editing_entry ? "Editar lançamento" : "Novo lançamento" %>
+          </h5>
+        </div>
+        <div class="card-body">
+          <div id="entry-form">
+            <%- include("partials/entry_form") %>
+          </div>
+          <small class="text-muted d-block mt-2">
+            Valores positivos representam recebimentos; negativos representam pagamentos.
+          </small>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-<%= form_visible ? '8' : '12' %>" id="entries-column">
+      <div id="entries-summary" class="mb-3">
+        <%- include("partials/entry_summary") %>
+      </div>
+      <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <button
+          type="button"
+          class="btn btn-primary<%= form_visible ? ' d-none' : '' %>"
+          id="toggle-form-btn"
+        >
+          Novo
+        </button>
+        <form method="get" action="/entries/" class="ms-auto">
+          <div class="row g-2">
+            <div class="col-12 col-md">
+              <input
+                type="search"
+                name="q"
+                class="form-control"
+                placeholder="Buscar descrição..."
+                value="<%= search_query %>"
+              />
+            </div>
+            <div class="col-12 col-md-auto">
+              <select name="cost_center" class="form-select">
+                <option value="">Todos centros de custo</option>
+                <% for (const cc of cost_centers) { %>
+                  <option value="<%= cc.id %>" <%= selected_cost_center === String(cc.id) ? "selected" : "" %>>
+                    <%= cc.description %>
+                  </option>
+                <% } %>
+              </select>
+            </div>
+            <input type="hidden" name="sort" value="<%= sort_by %>" />
+            <input type="hidden" name="dir" value="<%= sort_direction %>" />
+            <div class="col-12 col-md-auto">
+              <button class="btn btn-outline-secondary w-100" type="submit">
+                Filtrar
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="card shadow-sm mt-4">
+        <div class="card-header">
+          <h5 class="mb-0">Lançamentos</h5>
+        </div>
+        <%- include("partials/entry_table") %>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const layout = document.getElementById("entries-layout");
+      const formColumn = document.getElementById("entry-form-column");
+      const entriesColumn = document.getElementById("entries-column");
+      const toggleBtn = document.getElementById("toggle-form-btn");
+      if (!layout || !formColumn || !entriesColumn || !toggleBtn) {
+        return;
+      }
+
+      const showForm = () => {
+        formColumn.classList.remove("d-none");
+        entriesColumn.classList.remove("col-lg-12");
+        entriesColumn.classList.add("col-lg-8");
+        toggleBtn.classList.add("d-none");
+        const firstInput = formColumn.querySelector(
+          "input:not([type='hidden']):not([disabled]), select:not([disabled]), textarea:not([disabled])"
+        );
+        if (firstInput) {
+          firstInput.focus();
+        }
+      };
+
+      const hideForm = () => {
+        formColumn.classList.add("d-none");
+        entriesColumn.classList.remove("col-lg-8");
+        entriesColumn.classList.add("col-lg-12");
+        toggleBtn.classList.remove("d-none");
+        toggleBtn.textContent = "Novo";
+      };
+
+      const startVisible = layout.dataset.startVisible === "true";
+      if (!startVisible) {
+        hideForm();
+      } else {
+        showForm();
+      }
+
+      toggleBtn.addEventListener("click", showForm);
+    })();
+  </script>
+
+<%- include("../partials/footer") %>

@@ -1,0 +1,133 @@
+<%- include("../partials/header", { title: "Cartões" }) %>
+
+  <div class="row g-4 align-items-start mb-5">
+    <div class="col-lg-4">
+      <div class="card shadow-sm">
+        <div class="card-header">
+          <h5 class="mb-0"><%= editing_cartao ? "Editar cartão" : "Novo cartão" %></h5>
+        </div>
+        <div class="card-body">
+          <form method="post" action="<%= form_action %>" novalidate>
+            <div class="mb-3">
+              <label class="form-label" for="id_nome_apelido">Nome/apelido</label>
+              <input
+                type="text"
+                name="nome_apelido"
+                id="id_nome_apelido"
+                class="form-control"
+                placeholder="Ex.: Nubank"
+                value="<%= form_values.nome_apelido %>"
+                required
+              />
+              <% for (const err of (form_errors.nome_apelido || [])) { %>
+                <div class="text-danger small"><%= err %></div>
+              <% } %>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="id_dia_fechamento">Dia de fechamento</label>
+              <input
+                type="number"
+                name="dia_fechamento"
+                id="id_dia_fechamento"
+                class="form-control"
+                min="1"
+                max="31"
+                value="<%= form_values.dia_fechamento %>"
+                required
+              />
+              <% for (const err of (form_errors.dia_fechamento || [])) { %>
+                <div class="text-danger small"><%= err %></div>
+              <% } %>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="id_dia_vencimento">Dia de vencimento</label>
+              <input
+                type="number"
+                name="dia_vencimento"
+                id="id_dia_vencimento"
+                class="form-control"
+                min="1"
+                max="31"
+                value="<%= form_values.dia_vencimento %>"
+                required
+              />
+              <% for (const err of (form_errors.dia_vencimento || [])) { %>
+                <div class="text-danger small"><%= err %></div>
+              <% } %>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="id_limite_total">Limite total</label>
+              <input
+                type="number"
+                name="limite_total"
+                id="id_limite_total"
+                class="form-control"
+                step="0.01"
+                min="0.01"
+                value="<%= form_values.limite_total %>"
+                required
+              />
+              <% for (const err of (form_errors.limite_total || [])) { %>
+                <div class="text-danger small"><%= err %></div>
+              <% } %>
+            </div>
+            <div class="d-flex gap-2">
+              <button type="submit" class="btn btn-primary">Salvar</button>
+              <% if (editing_cartao) { %>
+                <a href="/cartao/cartoes/" class="btn btn-outline-secondary">Cancelar</a>
+              <% } %>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-8">
+      <div class="card shadow-sm">
+        <div class="card-header d-flex align-items-center justify-content-between">
+          <h5 class="mb-0">Cartões cadastrados</h5>
+          <span class="text-muted small"><%= cartoes.length %> <%= cartoes.length === 1 ? "cartão" : "cartões" %></span>
+        </div>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead>
+              <tr>
+                <th>Nome</th>
+                <th>Fechamento</th>
+                <th>Vencimento</th>
+                <th>Limite total</th>
+                <th>Disponível</th>
+                <th class="text-end">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              <% if (cartoes && cartoes.length > 0) { %>
+                <% for (const cartao of cartoes) { %>
+                  <tr>
+                    <td><%= cartao.nome_apelido %></td>
+                    <td>Dia <%= cartao.dia_fechamento %></td>
+                    <td>Dia <%= cartao.dia_vencimento %></td>
+                    <td>R$ <%= formatCurrency(cartao.limite_total, true) %></td>
+                    <td>R$ <%= formatCurrency(cartao.limite_disponivel, true) %></td>
+                    <td class="text-end">
+                      <div class="d-inline-flex gap-2">
+                        <a href="/cartao/cartoes/<%= cartao.id %>/edit/" class="btn btn-sm btn-outline-primary">Editar</a>
+                        <form method="post" action="/cartao/cartoes/<%= cartao.id %>/delete/">
+                          <button type="submit" class="btn btn-sm btn-outline-danger">Excluir</button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                <% } %>
+              <% } else { %>
+                <tr>
+                  <td colspan="6" class="text-center text-muted py-4">Nenhum cartão cadastrado.</td>
+                </tr>
+              <% } %>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<%- include("../partials/footer") %>
