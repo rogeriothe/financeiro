@@ -87,14 +87,43 @@
                     <span>Dashboard</span>
                   </a>
                 </li>
-                <li class="nav-item">
+                <li class="nav-item dropdown">
                   <a
-                    class="app-nav-link{% if ns == 'entries' and not 'inbox' in nav %} active{% endif %}"
-                    href="{% url 'entries:list' %}"
+                    class="app-nav-link dropdown-toggle{% if ns == 'entries' and not 'inbox' in nav %} active{% endif %}"
+                    href="#"
+                    role="button"
+                    data-bs-toggle="dropdown"
+                    aria-expanded="false"
                   >
-                    <i class="bi bi-arrow-left-right app-nav-icon" aria-hidden="true"></i>
-                    <span>Lançamentos</span>
+                    <i class="bi bi-cash-coin app-nav-icon" aria-hidden="true"></i>
+                    <span>Finanças</span>
                   </a>
+                  <ul class="dropdown-menu app-dropdown-menu">
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'entries' and not 'inbox' in nav and not 'category_' in nav and not 'cost_center_' in nav %} active{% endif %}"
+                        href="{% url 'entries:list' %}"
+                      >
+                        <i class="bi bi-arrow-left-right me-2" aria-hidden="true"></i>Lançamentos
+                      </a>
+                    </li>
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'entries' and 'category_' in nav %} active{% endif %}"
+                        href="{% url 'entries:category_list' %}"
+                      >
+                        <i class="bi bi-tags me-2" aria-hidden="true"></i>Categorias
+                      </a>
+                    </li>
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'entries' and 'cost_center_' in nav %} active{% endif %}"
+                        href="{% url 'entries:cost_center_list' %}"
+                      >
+                        <i class="bi bi-diagram-3 me-2" aria-hidden="true"></i>Centros de custo
+                      </a>
+                    </li>
+                  </ul>
                 </li>
                 <li class="nav-item">
                   <a

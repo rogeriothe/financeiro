@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.urls import path
 
-from . import views, views_inbox
+from . import views, views_inbox, views_registers
 
 app_name = "entries"
 
@@ -26,4 +26,52 @@ urlpatterns = [
     path("inbox/<int:pk>/discard/", views_inbox.inbox_discard, name="inbox_discard"),
     path("inbox/<int:pk>/reprocess/", views_inbox.inbox_reprocess, name="inbox_reprocess"),
     path("inbox/<int:pk>/draft/", views_inbox.inbox_save_draft, name="inbox_save_draft"),
+    path(
+        "categorias/",
+        views_registers.register_list,
+        {"register": views_registers.CATEGORY},
+        name="category_list",
+    ),
+    path(
+        "categorias/create/",
+        views_registers.register_create,
+        {"register": views_registers.CATEGORY},
+        name="category_create",
+    ),
+    path(
+        "categorias/<int:pk>/edit/",
+        views_registers.register_edit,
+        {"register": views_registers.CATEGORY},
+        name="category_edit",
+    ),
+    path(
+        "categorias/<int:pk>/delete/",
+        views_registers.register_delete,
+        {"register": views_registers.CATEGORY},
+        name="category_delete",
+    ),
+    path(
+        "centros-de-custo/",
+        views_registers.register_list,
+        {"register": views_registers.COST_CENTER},
+        name="cost_center_list",
+    ),
+    path(
+        "centros-de-custo/create/",
+        views_registers.register_create,
+        {"register": views_registers.COST_CENTER},
+        name="cost_center_create",
+    ),
+    path(
+        "centros-de-custo/<int:pk>/edit/",
+        views_registers.register_edit,
+        {"register": views_registers.COST_CENTER},
+        name="cost_center_edit",
+    ),
+    path(
+        "centros-de-custo/<int:pk>/delete/",
+        views_registers.register_delete,
+        {"register": views_registers.COST_CENTER},
+        name="cost_center_delete",
+    ),
 ]

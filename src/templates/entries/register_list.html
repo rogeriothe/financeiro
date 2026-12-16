@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}{{ register.title }} · Maneki-Neko{% endblock %}
+
+{% block content %}
+<div id="register-page" class="mb-5" data-start-visible="{{ form_visible|yesno:'true,false' }}">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">{{ register.title }}</h1>
+      <div class="small text-muted tabular-nums">
+        {{ items|length }} {% if items|length == 1 %}registro{% else %}registros{% endif %}
+      </div>
+    </div>
+    <a class="btn btn-primary" href="{{ list_url }}?novo=1">
+      <i class="bi bi-plus-lg me-1"></i>{{ register.new_label }}
+    </a>
+  </div>
+
+  <div class="inv-surface overflow-hidden">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 entries-table-balanced" id="register-table">
+        <thead>
+          <tr>
+            <th>Descrição</th>
+            <th class="text-end">Lançamentos</th>
+            <th class="text-end">Gastos do cartão</th>
+            <th class="text-end">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in items %}
+            <tr>
+              <td class="fw-semibold text-dark">{{ item.description }}</td>
+              <td class="text-end tabular-nums text-body-secondary">{{ item.entries_count }}</td>
+              <td class="text-end tabular-nums text-body-secondary">{{ item.gastos_count }}</td>
+              <td class="text-end">
+                <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                  <a
+                    href="{{ item.edit_url }}"
+                    class="btn btn-outline-secondary btn-sm entry-action-btn"
+                    title="Editar"
+                    aria-label="Editar {{ item.description }}"
+                  >
+                    <i class="bi bi-pencil-square"></i>
+                  </a>
+                  {% if item.in_use %}
+                    <span class="d-inline-block" title="Em uso: não pode ser excluído">
+                      <button type="button" class="btn btn-outline-danger btn-sm entry-action-btn" aria-label="Excluir {{ item.description }}: em uso, não pode ser excluído" disabled>
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </span>
+                  {% else %}
+                    <form method="post" action="{{ item.delete_url }}" class="d-inline">{% csrf_token %}
+                      <button
+                        type="submit"
+                        class="btn btn-outline-danger btn-sm entry-action-btn"
+                        title="Excluir"
+                        aria-label="Excluir {{ item.description }}"
+                        onclick="return confirm('Deseja remover este cadastro?');"
+                      >
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="4" class="text-center py-5 text-muted">
+                <i class="bi {{ register.icon }} fs-4 d-block mb-1"></i>
+                Nenhum registro ainda.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="offcanvas offcanvas-end entry-offcanvas" tabindex="-1" id="registerOffcanvas" aria-labelledby="registerOffcanvasLabel">
+  <div class="offcanvas-header border-bottom">
+    <h5 class="offcanvas-title fw-semibold mb-0" id="registerOffcanvasLabel">
+      {% if editing %}Editar {{ register.singular }}{% else %}{{ register.new_label }}{% endif %}
+    </h5>
+    <a href="{{ list_url }}" class="btn-close" aria-label="Fechar"></a>
+  </div>
+  <div class="offcanvas-body">
+    <form method="post" action="{{ form_action }}" id="register-form" novalidate>{% csrf_token %}
+      <div class="mb-4">
+        <label class="form-label" for="id_description">Descrição</label>
+        <input
+          type="text"
+          name="description"
+          id="id_description"
+          class="form-control"
+          maxlength="{{ max_length }}"
+          placeholder="{{ register.placeholder }}"
+          value="{{ form_values.description }}"
+          required
+        />
+        {% for err in form_errors.description %}
+          <div class="text-danger small mt-1">{{ err }}</div>
+        {% endfor %}
+      </div>
+      <div class="d-flex align-items-center gap-2 pt-3 border-top">
+        <button type="submit" class="btn btn-primary flex-grow-1">
+          <i class="bi bi-check2 me-1"></i>{% if editing %}Atualizar{% else %}Salvar{% endif %}
+        </button>
+        <a href="{{ list_url }}" class="btn btn-outline-secondary">Cancelar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const panel = document.getElementById("registerOffcanvas");
+    if (typeof bootstrap === "undefined") return;
+    panel.addEventListener("shown.bs.offcanvas", function () {
+      document.getElementById("id_description").focus();
+    });
+    if (document.getElementById("register-page").dataset.startVisible === "true") {
+      bootstrap.Offcanvas.getOrCreateInstance(panel).show();
+    }
+  });
+</script>
+{% endblock %}
