@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Case, Count, F, IntegerField, Q, Sum, Value, When
+from django.db.models.functions import Abs
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -43,8 +44,8 @@ MONTH_LABELS = (
     "Nov",
     "Dez",
 )
-DEFAULT_SORT_BY = "payment_date"
-DEFAULT_SORT_DIRECTION = "desc"
+DEFAULT_SORT_BY = "due_date"
+DEFAULT_SORT_DIRECTION = "asc"
 SORTABLE_COLUMNS = {
     "description",
     "category",
@@ -74,8 +75,10 @@ def _column_order(sort_by: str, sort_direction: str) -> tuple[list[Any], bool]:
     descending = sort_direction == "desc"
     if sort_by == "payment_date":
         return [F("payment_date").desc(nulls_last=True) if descending else F("payment_date").asc(nulls_last=True)], descending
-    if sort_by == "received_value":
-        return [F("received_value").desc(nulls_last=True) if descending else F("received_value").asc(nulls_last=True)], descending
+    if sort_by in {"original_value", "received_value"}:
+        # A tabela mostra os valores sem sinal; ordena pelo que aparece.
+        value = Abs(sort_by)
+        return [value.desc(nulls_last=True) if descending else value.asc(nulls_last=True)], descending
     if sort_by == "cost_center":
         return [
             F("cost_center__description").desc(nulls_last=True)
@@ -214,7 +217,9 @@ def _entries_page_context(
         entries = entries.filter(payment_date__isnull=False)
 
     order_by_fields, descending = _column_order(sort_by, sort_direction)
-    entries = entries.order_by(*order_by_fields, "-created_at", "-pk")
+    # No empate (ex.: todos os em aberto, sem data de pagamento), vence antes
+    # quem aparece antes.
+    entries = entries.order_by(*order_by_fields, "due_date", "-created_at", "-pk")
     page_obj = Paginator(entries, 10).get_page(params.get("page", 1))
     page_entries = list(page_obj.object_list)
     for entry in page_entries:
