@@ -3,9 +3,12 @@
 !.env.example
 .git
 .github
-.aistudio
-node_modules
-pg_data
 .venv
-dist
+.ruff_cache
+**/__pycache__
+pg_data
+backups
+media
+staticfiles
+src/db.sqlite3
 *.log

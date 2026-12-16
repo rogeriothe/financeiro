@@ -1,6 +1,6 @@
 # Financeiro
 
-Aplicação Django para registrar contas a pagar e receber, com interface responsiva baseada em Bootstrap. O layout apresenta totais consolidados, uma grade com os lançamentos e um formulário lateral que pode ser recolhido quando não estiver em uso.
+Aplicação Django para registrar contas a pagar e receber, com interface responsiva baseada em Bootstrap. A página inicial é a agenda do mês; há também dashboard, lançamentos, investimentos, cartões de crédito, Inbox de comprovantes, quadro de tarefas e configurações.
 
 ## Requisitos
 
@@ -31,7 +31,8 @@ TELEGRAM_ALLOWED_USER_IDS=123456789,987654321
 ```
 
 `TELEGRAM_ALLOWED_USER_IDS` é **obrigatório**: o bot é fail-safe e, quando a variável está
-vazia ou ausente, nenhum usuário é autorizado.
+vazia ou ausente, nenhum usuário é autorizado. Depois que os IDs são salvos em `/configuracoes/`,
+a lista da tela passa a valer no lugar da variável, sem reiniciar o bot.
 
 Comandos do bot:
 
@@ -87,10 +88,15 @@ Outputs (JSON Schema); Gemini usa `response_mime_type=application/json` com sche
 recebe o schema no prompt. Os IDs de categoria/centro de custo enviados ao modelo são apenas os
 existentes no banco e são revalidados no backend.
 
+O provedor e o modelo também podem ser escolhidos em `/configuracoes/`; a escolha salva na tela tem
+prioridade sobre `AI_PROVIDER`/`AI_MODEL`. As chaves ficam somente no `.env`: a tela mostra apenas se
+estão configuradas.
+
 ### Processamento assíncrono
 
 O projeto não usa Celery/Redis/RQ. A análise roda em uma thread (`src/entries/tasks.py`) logo após
-a resposta ao Telegram. Para depurar de forma síncrona, use `INBOX_TASKS_EAGER=true`. Quando houver
+a resposta ao Telegram. A importação de fatura PDF e o reprocessamento da Inbox usam o mesmo
+mecanismo e ficam registrados em `/configuracoes/`. Para depurar de forma síncrona, use `INBOX_TASKS_EAGER=true`. Quando houver
 volume que justifique, basta trocar a implementação de `run_background` por uma task de fila —
 nenhum handler ou view precisa mudar.
 
@@ -110,6 +116,9 @@ O `docker-compose.yml` também sobe o serviço `telegram-bot`, usando as variáv
 - `src/core/` — app com modelos compartilhados entre domínios (categorias) e a camada de IA (`core/ai.py`).
 - `src/entries/` — app responsável pelos lançamentos e pela Inbox (`services/inbox.py`, `services/inbox_ai.py`, `bot/inbox.py`, `views_inbox.py`).
 - `src/cartao/` — app responsável por cartões de crédito e gastos parcelados.
+- `src/investimentos/` — tipos de investimento e movimentações (aporte, resgate e rendimento).
+- `src/tarefas/` — quadro de tarefas e sua API (`/api/tarefas/`, com sessão e CSRF).
+- `src/configuracoes/` — preferências de IA, Telegram e fila, e histórico das tarefas em segundo plano.
 - `src/templates/` — templates base, telas HTML e página de login.
 - `src/static/` — ativos estáticos (CSS, imagens).
 
@@ -119,7 +128,6 @@ O `docker-compose.yml` também sobe o serviço `telegram-bot`, usando as variáv
 - Informe o mesmo sinal ao preencher o campo “Valor recebido/pago”.
 - Use `uv run ruff check src` para garantir estilo e imports.
 - Rode os testes com `uv run python src/manage.py test` (ou `docker compose exec web uv run python src/manage.py test`).
-- Aplique as migrações da Inbox com `uv run python src/manage.py migrate entries`.
 - Em ambiente Docker, aplique migrações com `docker compose exec web uv run python src/manage.py migrate`.
 
 ## Licença

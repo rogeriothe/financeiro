@@ -1,0 +1,251 @@
+{% load fmt %}
+<div id="entries-table" class="table-responsive">
+  <table class="table table-hover align-middle mb-0 entries-table-balanced">
+    <thead>
+      <tr>
+        <th>
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.description }}">
+            Descrição{% if sort_by == "description" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.category }}">
+            Categoria{% if sort_by == "category" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.cost_center }}">
+            Centro de custo{% if sort_by == "cost_center" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.kind }}">
+            Tipo{% if sort_by == "kind" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th class="text-end">
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.original_value }}">
+            Valor original{% if sort_by == "original_value" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th class="text-end">
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.received_value }}">
+            Realizado{% if sort_by == "received_value" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.due_date }}">
+            Vencimento{% if sort_by == "due_date" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.payment_date }}">
+            Pagamento{% if sort_by == "payment_date" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th>
+          <a class="entries-sort-link" href="{% url 'entries:list' %}?{{ sort_links.status }}">
+            Status{% if sort_by == "status" %} <span class="ms-1">{% if sort_direction == "asc" %}&uarr;{% else %}&darr;{% endif %}</span>{% endif %}
+          </a>
+        </th>
+        <th class="text-end">Ações</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% if entries and entries|length > 0 %}
+        {% for entry in entries %}
+          <tr id="entry-row-{{ entry.id }}" class="{% if entry.is_overdue %}entry-row-overdue{% endif %}">
+            <td>
+              <div class="fw-semibold text-dark">{{ entry.description }}</div>
+              <div class="small text-muted d-flex align-items-center gap-2">
+                <span>{{ entry.forma_pagamento }}</span>
+                {% if entry.fatura or entry.comprovante %}
+                  <span title="Possui anexo"><i class="bi bi-paperclip"></i></span>
+                {% endif %}
+              </div>
+            </td>
+            <td class="text-body-secondary">{{ entry.category.description }}</td>
+            <td class="text-body-secondary">
+              {% if entry.cost_center %}{{ entry.cost_center.description }}{% else %}—{% endif %}
+            </td>
+            <td>
+              {% if entry.original_value >= 0 %}
+                <span class="entry-kind-tag entry-kind-in">
+                  <i class="bi bi-arrow-up-right"></i>Receber
+                </span>
+              {% else %}
+                <span class="entry-kind-tag entry-kind-out">
+                  <i class="bi bi-arrow-down-right"></i>Pagar
+                </span>
+              {% endif %}
+            </td>
+            <td class="text-end tabular-nums fw-medium {% if entry.original_value >= 0 %}text-success{% else %}text-dark{% endif %}">
+              R$ {{ entry.original_value|absval|brl_plain }}
+            </td>
+            <td class="text-end tabular-nums">
+              {% if entry.received_value is not None %}
+                <span class="fw-medium">R$ {{ entry.received_value|absval|brl_plain }}</span>
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td class="tabular-nums {% if entry.is_overdue %}text-danger fw-semibold{% endif %}">
+              {{ entry.due_date|date:"d/m/Y" }}
+            </td>
+            <td class="tabular-nums">
+              {% if entry.payment_date %}
+                {{ entry.payment_date|date:"d/m/Y" }}
+              {% else %}
+                <span class="text-muted">—</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if entry.payment_date %}
+                <span class="entry-status-tag entry-status-paid">
+                  <i class="bi bi-check-circle-fill"></i>Liquidado
+                </span>
+              {% elif entry.is_overdue %}
+                <span class="entry-status-tag entry-status-overdue">
+                  <i class="bi bi-exclamation-triangle-fill"></i>Vencido
+                </span>
+              {% else %}
+                <span class="entry-status-tag entry-status-open">
+                  <i class="bi bi-clock"></i>Em aberto
+                </span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                <form method="post" action="{% url 'entries:toggle_paid' entry.id %}" class="d-inline">{% csrf_token %}
+                  <input type="hidden" name="return_to" value="{{ current_entries_url }}" />
+                  {% if entry.payment_date %}
+                    <button
+                      class="btn btn-outline-secondary btn-sm entry-action-btn"
+                      type="submit"
+                      title="Reabrir lançamento"
+                      aria-label="Reabrir lançamento"
+                    >
+                      <i class="bi bi-arrow-counterclockwise"></i>
+                    </button>
+                  {% else %}
+                    <button
+                      class="btn btn-outline-success btn-sm entry-action-btn"
+                      type="submit"
+                      title="Liquidar lançamento"
+                      aria-label="Liquidar lançamento"
+                    >
+                      <i class="bi bi-check2-circle"></i>
+                    </button>
+                  {% endif %}
+                </form>
+                <a
+                  class="btn btn-outline-secondary btn-sm entry-action-btn"
+                  href="{% url 'entries:edit' entry.id %}{{ edit_query_suffix }}"
+                  title="Editar"
+                  aria-label="Editar"
+                >
+                  <i class="bi bi-pencil-square"></i>
+                </a>
+                <form method="post" action="{% url 'entries:clone' entry.id %}" class="d-inline">{% csrf_token %}
+                  <button
+                    class="btn btn-outline-primary btn-sm entry-action-btn"
+                    type="submit"
+                    title="Clonar"
+                    aria-label="Clonar"
+                  >
+                    <i class="bi bi-files"></i>
+                  </button>
+                </form>
+                <form method="post" action="{% url 'entries:delete' entry.id %}" class="d-inline">{% csrf_token %}
+                  <input type="hidden" name="return_to" value="{{ current_entries_url }}" />
+                  <button
+                    class="btn btn-outline-danger btn-sm entry-action-btn"
+                    type="submit"
+                    title="Excluir"
+                    aria-label="Excluir"
+                    onclick="return confirm('Deseja remover o lançamento?');"
+                  >
+                    <i class="bi bi-trash"></i>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      {% else %}
+        <tr>
+          <td colspan="10" class="text-center py-5">
+            <div class="text-muted mb-2">
+              <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+              {% if has_active_filters %}
+                Nenhum lançamento encontrado para os filtros aplicados.
+              {% else %}
+                Nenhum lançamento cadastrado ainda.
+              {% endif %}
+            </div>
+            {% if has_active_filters %}
+              <a href="{% url 'entries:list' %}" class="btn btn-outline-secondary btn-sm">Limpar filtros</a>
+            {% endif %}
+          </td>
+        </tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+
+{% if page_obj and page_obj.paginator.num_pages > 1 %}
+  <div class="px-3 py-2 border-top bg-light-subtle d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="small text-muted tabular-nums">
+      Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }}
+    </div>
+    <nav aria-label="Paginação de lançamentos">
+      <ul class="pagination pagination-sm justify-content-end mb-0">
+        <li class="page-item{% if page_obj.number == 1 %} disabled{% endif %}">
+          <a
+            class="page-link"
+            href="{% if page_obj.number != 1 %}{% url 'entries:list' %}?{{ pagination_links.first }}{% else %}#{% endif %}"
+            tabindex="{% if page_obj.number != 1 %}0{% else %}-1{% endif %}"
+            aria-label="Primeira página"
+          >
+            Primeiro
+          </a>
+        </li>
+        <li class="page-item{% if not page_obj.has_previous %} disabled{% endif %}">
+          <a
+            class="page-link"
+            href="{% if page_obj.has_previous %}{% url 'entries:list' %}?{{ pagination_links.previous }}{% else %}#{% endif %}"
+            tabindex="{% if page_obj.has_previous %}0{% else %}-1{% endif %}"
+            aria-label="Página anterior"
+          >
+            Anterior
+          </a>
+        </li>
+        {% for p in pagination_links.pages %}
+          <li class="page-item{% if p.number == page_obj.number %} active{% endif %}">
+            <a class="page-link tabular-nums" href="{% url 'entries:list' %}?{{ p.link }}">{{ p.number }}</a>
+          </li>
+        {% endfor %}
+        <li class="page-item{% if not page_obj.has_next %} disabled{% endif %}">
+          <a
+            class="page-link"
+            href="{% if page_obj.has_next %}{% url 'entries:list' %}?{{ pagination_links.next }}{% else %}#{% endif %}"
+            tabindex="{% if page_obj.has_next %}0{% else %}-1{% endif %}"
+            aria-label="Próxima página"
+          >
+            Próxima
+          </a>
+        </li>
+        <li class="page-item{% if page_obj.number == page_obj.paginator.num_pages %} disabled{% endif %}">
+          <a
+            class="page-link"
+            href="{% if page_obj.number != page_obj.paginator.num_pages %}{% url 'entries:list' %}?{{ pagination_links.last }}{% else %}#{% endif %}"
+            tabindex="{% if page_obj.number != page_obj.paginator.num_pages %}0{% else %}-1{% endif %}"
+            aria-label="Última página"
+          >
+            Última
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
+{% endif %}

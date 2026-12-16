@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% load static fmt %}
+
+{% block title %}Faturas · Maneki-neko{% endblock %}
+
+{% block content %}
+<div class="mb-5">
+  <!-- Cabeçalho -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Faturas do cartão</h1>
+      <div class="small text-muted">Consulte o fechamento, vencimento e parcelas por competência</div>
+    </div>
+    <a href="{% url 'cartao:gasto_list' %}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-bag-check me-1"></i>Ver todos os gastos
+    </a>
+  </div>
+
+  <!-- Barra horizontal de consulta -->
+  <div class="entry-toolbar mb-4">
+    <form method="get" action="{% url 'cartao:fatura_list' %}" class="row g-2 align-items-end">
+      <div class="col-12 col-md-5">
+        <label class="form-label small text-muted mb-1" for="id_cartao">Cartão</label>
+        <select id="id_cartao" name="cartao" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">Selecione um cartão</option>
+          {% for cartao in cartoes %}
+            <option value="{{ cartao.id }}" {% if selected_cartao == cartao.id|stringformat:"s" %}selected{% endif %}>
+              {{ cartao.nome_apelido }}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-4">
+        <label class="form-label small text-muted mb-1" for="id_competencia">Competência</label>
+        <select id="id_competencia" name="competencia" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="{{ selected_competencia }}">{{ selected_competencia }}</option>
+          {% for competencia in competencias %}
+            {% if competencia != selected_competencia %}
+              <option value="{{ competencia }}">{{ competencia }}</option>
+            {% endif %}
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-3 d-grid">
+        <button type="submit" class="btn btn-primary btn-sm">
+          <i class="bi bi-search me-1"></i>Consultar fatura
+        </button>
+      </div>
+    </form>
+  </div>
+
+  {% if fatura %}
+    <!-- 4 KPIs da fatura -->
+    <div class="row g-3 mb-4">
+      <div class="col-6 col-lg-3">
+        <div class="inv-kpi-card">
+          <div class="inv-kpi-label">Competência</div>
+          <div class="inv-kpi-value fs-4 text-dark tabular-nums">{{ fatura.competencia.label }}</div>
+          <div class="inv-kpi-sub">{{ fatura.cartao.nome_apelido }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="inv-kpi-card">
+          <div class="inv-kpi-label">Janela de compras</div>
+          <div class="inv-kpi-value fs-5 text-dark tabular-nums">{{ fatura.data_inicio|date:"d/m/Y" }}</div>
+          <div class="inv-kpi-sub tabular-nums">até {{ fatura.data_fechamento|date:"d/m/Y" }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="inv-kpi-card">
+          <div class="inv-kpi-label">Vencimento</div>
+          <div class="inv-kpi-value fs-4 text-dark tabular-nums">{{ fatura.data_vencimento|date:"d/m/Y" }}</div>
+          <div class="inv-kpi-sub">Data limite de pagamento</div>
+        </div>
+      </div>
+      <div class="col-6 col-lg-3">
+        <div class="inv-kpi-card">
+          <div class="inv-kpi-label">Total da fatura</div>
+          <div class="inv-kpi-value fs-4 text-danger tabular-nums">
+            R$ {{ fatura.total|brl }}
+          </div>
+          <div class="inv-kpi-sub tabular-nums">
+            {{ fatura.itens|length }} {% if fatura.itens|length == 1 %}lançamento{% else %}lançamentos{% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Itens da fatura -->
+    <div class="inv-surface overflow-hidden">
+      <div class="px-3 py-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h2 class="h6 fw-bold mb-0">Itens da fatura</h2>
+        <span class="small text-muted">
+          {{ fatura.cartao.nome_apelido }} · {{ fatura.competencia.label }}
+        </span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 entries-table-balanced">
+          <thead>
+            <tr>
+              <th>Compra</th>
+              <th>Descrição</th>
+              <th>Categoria</th>
+              <th>Parcela</th>
+              <th class="text-end">Valor da parcela</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% if fatura.itens and fatura.itens|length > 0 %}
+              {% for item in fatura.itens %}
+                <tr>
+                  <td class="tabular-nums text-nowrap text-body-secondary">
+                    {{ item.gasto.data_compra|date:"d/m/Y H:i" }}
+                  </td>
+                  <td class="fw-semibold text-dark">{{ item.gasto.descricao }}</td>
+                  <td class="text-body-secondary">{{ item.gasto.categoria.description }}</td>
+                  <td class="tabular-nums text-body-secondary">
+                    {{ item.numero_parcela }}/{{ item.gasto.total_parcelas }}
+                  </td>
+                  <td class="text-end tabular-nums fw-medium text-dark">
+                    R$ {{ item.valor|brl }}
+                  </td>
+                </tr>
+              {% endfor %}
+            {% else %}
+              <tr>
+                <td colspan="5" class="text-center py-5 text-muted">
+                  <i class="bi bi-receipt fs-4 d-block mb-1"></i>
+                  Nenhum item lançado nesta fatura.
+                </td>
+              </tr>
+            {% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% else %}
+    <div class="inv-surface p-5 text-center text-muted">
+      <i class="bi bi-receipt fs-3 d-block mb-2"></i>
+      <div class="fw-medium text-dark mb-1">Nenhuma fatura selecionada</div>
+      <div class="small">Escolha um cartão e uma competência na barra acima para visualizar o fechamento.</div>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

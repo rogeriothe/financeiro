@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% load static fmt %}
+
+{% block title %}Inbox · Maneki-neko{% endblock %}
+
+{% block content %}
+<div class="mb-5">
+  <!-- Cabeçalho -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Inbox</h1>
+      <div class="small text-muted">Comprovantes e mensagens recebidas para revisão e importação</div>
+    </div>
+  </div>
+
+  <!-- Filtros segmentados -->
+  <div class="entry-toolbar mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div class="agenda-segmented flex-wrap" role="group" aria-label="Filtrar itens da Inbox">
+      {% for f in filters %}
+        
+        <a
+          class="agenda-seg-btn{% if f.value == selected_filter %} active{% endif %}"
+          href="{% url 'entries:inbox_list' %}?filter={{ f.value }}"
+        >
+          {{ f.label }}{% if f.count is not None %}<span class="entry-seg-count tabular-nums">{{ f.count }}</span>{% endif %}
+        </a>
+      {% endfor %}
+    </div>
+    <div class="small text-muted tabular-nums">
+      {{ items|length }} {% if items|length == 1 %}item exibido{% else %}itens exibidos{% endif %}
+    </div>
+  </div>
+
+  <!-- Tabela de itens -->
+  <div class="inv-surface overflow-hidden">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 entries-table-balanced">
+        <thead>
+          <tr>
+            <th>Recebido em</th>
+            <th>Origem</th>
+            <th>Anexo</th>
+            <th>Descrição</th>
+            <th class="text-end">Valor</th>
+            <th>Transação</th>
+            <th>IA</th>
+            <th>Situação</th>
+            <th class="text-end">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if items and items|length > 0 %}
+            {% for item in items %}
+              <tr>
+                <td class="text-nowrap tabular-nums text-body-secondary">
+                  {{ item.received_at|date:"d/m/Y H:i" }}
+                </td>
+                <td class="text-body-secondary">{{ item.get_source_display }}</td>
+                <td class="text-nowrap text-body-secondary">
+                  {% if item.attachment %}
+                    <i class="bi bi-paperclip me-1"></i>{% if item.attachment_is_image %}Imagem{% else %}Arquivo{% endif %}
+                  {% else %}
+                    <span class="text-muted">Texto</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="fw-semibold text-dark">
+                    {% firstof item.description item.recipient_name "—" %}
+                  </div>
+                  {% if item.original_text %}
+                    <div class="small text-muted text-truncate" style="max-width: 22rem;">
+                      {{ item.original_text }}
+                    </div>
+                  {% endif %}
+                </td>
+                <td class="text-end text-nowrap tabular-nums fw-medium">
+                  {% if item.amount is not None %}
+                    R$ {{ item.amount|brl_plain }}
+                  {% else %}
+                    <span class="text-muted">—</span>
+                  {% endif %}
+                </td>
+                <td class="text-nowrap tabular-nums text-body-secondary">
+                  {% if item.transaction_date %}{{ item.transaction_date|date:"d/m/Y" }}{% else %}—{% endif %}
+                </td>
+                <td>
+                  {% if item.ai_status == "processed" %}
+                    <span class="entry-status-tag entry-status-paid">
+                      <i class="bi bi-check-circle-fill"></i>Analisado
+                    </span>
+                  {% elif item.ai_status == "error" %}
+                    <span class="entry-status-tag entry-status-overdue">
+                      <i class="bi bi-exclamation-triangle-fill"></i>Erro
+                    </span>
+                  {% elif item.ai_status == "processing" %}
+                    <span class="entry-status-tag text-primary">
+                      <i class="bi bi-hourglass-split"></i>Processando
+                    </span>
+                  {% else %}
+                    <span class="entry-status-tag text-muted">
+                      <i class="bi bi-dash-circle"></i>Não analisado
+                    </span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if item.status == "imported" %}
+                    <span class="entry-status-tag text-primary">
+                      <i class="bi bi-box-arrow-in-right"></i>Importado
+                    </span>
+                  {% elif item.status == "discarded" %}
+                    <span class="entry-status-tag text-muted">
+                      <i class="bi bi-x-circle"></i>Descartado
+                    </span>
+                  {% else %}
+                    <span class="entry-status-tag entry-status-open">
+                      <i class="bi bi-clock"></i>Pendente
+                    </span>
+                  {% endif %}
+                </td>
+                <td class="text-end text-nowrap">
+                  <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                    <a class="btn btn-sm btn-outline-primary" href="{% url 'entries:inbox_detail' item.id %}">
+                      Revisar
+                    </a>
+                    {% if not item.is_imported and item.status != "discarded" %}
+                      <form method="post" action="{% url 'entries:inbox_discard' item.id %}" class="d-inline">{% csrf_token %}
+                        <button
+                          type="submit"
+                          class="btn btn-sm btn-outline-secondary entry-action-btn"
+                          title="Descartar item"
+                          aria-label="Descartar item"
+                        >
+                          <i class="bi bi-x-lg"></i>
+                        </button>
+                      </form>
+                    {% endif %}
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          {% else %}
+            <tr>
+              <td colspan="9" class="text-center py-5 text-muted">
+                <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+                Nenhum item nesta visão da Inbox.
+              </td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

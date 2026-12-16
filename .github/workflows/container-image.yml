@@ -19,7 +19,7 @@ env:
 
 jobs:
   trivy-check:
-    name: Trivy library scan & typecheck
+    name: Trivy library scan, lint & tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,11 +30,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
 
       - name: Install dependencies
-        run: bun install
+        run: uv sync --frozen
 
       - name: Scan libraries with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
@@ -48,10 +50,11 @@ jobs:
           format: "table"
           exit-code: "1"
 
-      - name: Lint and typecheck
+      - name: Lint, migrations and tests
         run: |
-          bun run lint
-          bun run build
+          uv run ruff check src
+          uv run python src/manage.py makemigrations --check --dry-run
+          uv run python src/manage.py test src
 
   build:
     name: Build and publish container image

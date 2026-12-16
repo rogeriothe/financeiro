@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 ## Project Structure & Module Organization
-- Código Django fica em `src/financeiro_project/` (configurações) e `src/entries/` (modelos, formulários, views e fixtures). Templates globais residem em `src/templates/`, enquanto ativos estáticos ficam em `src/static/`.
+- Código Django fica em `src/financeiro_project/` (configurações, agenda e dashboard) e nos apps `src/entries/` (lançamentos, Inbox e bot), `src/cartao/`, `src/investimentos/`, `src/tarefas/`, `src/configuracoes/` e `src/core/` (categorias, IA e utilitários de view). Templates globais residem em `src/templates/`, enquanto ativos estáticos ficam em `src/static/`.
 - Mantenha parciais HTMX no diretório `src/templates/entries/partials/` para reaproveitamento nas respostas dinâmicas.
 - Arquivos de infraestrutura (`Dockerfile`, `docker-compose.yml`, `.env.example`) permanecem na raiz. Ajuste a stack aqui antes de replicar em produção.
 
@@ -10,6 +10,7 @@
 - `cp .env.example .env` gera a configuração padrão; personalize segredos antes de subir serviços.
 - `uv run python src/manage.py migrate` aplica migrações; `uv run python src/manage.py loaddata sample_entries` carrega dados de exemplo.
 - `uv run python src/manage.py runserver` inicia o servidor local com SQLite; use `docker compose up --build` para executar com PostgreSQL 16.
+- `uv run python src/manage.py test src` roda os testes.
 - `uv run ruff check src` garante estilo e ordenação de imports antes de abrir PR.
 
 ## Coding Style & Naming Conventions

@@ -1,0 +1,199 @@
+{% load fmt %}
+<div class="mb-3">
+  <label class="form-label" for="id_description">Descrição</label>
+  <input
+    type="text"
+    name="description"
+    id="id_description"
+    class="form-control"
+    placeholder="Ex.: Mensalidade de agosto"
+    value="{{ form_values.description }}"
+    required
+  />
+  {% for err in form_errors.description %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_category">Categoria</label>
+  <select name="category" id="id_category" class="form-select" required>
+    <option value="">---------</option>
+    {% for cat in categories %}
+      <option value="{{ cat.id }}" {% if form_values.category == cat.id|stringformat:"s" %}selected{% endif %}>
+        {{ cat.description }}
+      </option>
+    {% endfor %}
+  </select>
+  {% for err in form_errors.category %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_cost_center">Centro de custo</label>
+  <select name="cost_center" id="id_cost_center" class="form-select">
+    <option value="">---------</option>
+    {% for cc in cost_centers %}
+      <option value="{{ cc.id }}" {% if form_values.cost_center == cc.id|stringformat:"s" %}selected{% endif %}>
+        {{ cc.description }}
+      </option>
+    {% endfor %}
+  </select>
+  {% for err in form_errors.cost_center %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_forma_pagamento">Forma de pagamento</label>
+  <select name="forma_pagamento" id="id_forma_pagamento" class="form-select">
+    {% for pm in payment_methods %}
+      <option value="{{ pm }}" {% if form_values.forma_pagamento == pm %}selected{% endif %}>{{ pm }}</option>
+    {% endfor %}
+  </select>
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_due_date">Data de vencimento</label>
+  <input
+    type="date"
+    name="due_date"
+    id="id_due_date"
+    class="form-control"
+    value="{{ form_values.due_date }}"
+    required
+  />
+  {% for err in form_errors.due_date %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label">Tipo de lançamento</label>
+  <div class="btn-group w-100" role="group" aria-label="Tipo de lançamento">
+    <input
+      type="radio"
+      class="btn-check"
+      name="tipo_lancamento"
+      id="id_tipo_pagar"
+      value="pagar"
+      {% if form_values.tipo_lancamento != "receber" %}checked{% endif %}
+    />
+    <label class="btn btn-outline-danger" for="id_tipo_pagar">
+      <span aria-hidden="true">&darr;</span> Pagar
+    </label>
+    <input
+      type="radio"
+      class="btn-check"
+      name="tipo_lancamento"
+      id="id_tipo_receber"
+      value="receber"
+      {% if form_values.tipo_lancamento == "receber" %}checked{% endif %}
+    />
+    <label class="btn btn-outline-success" for="id_tipo_receber">
+      <span aria-hidden="true">&uarr;</span> Receber
+    </label>
+  </div>
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_original_value">Valor original</label>
+  <input
+    type="number"
+    name="original_value"
+    id="id_original_value"
+    class="form-control"
+    step="0.01"
+    min="0.01"
+    value="{{ form_values.original_value }}"
+    required
+  />
+  <div class="form-text">Informe o valor sem sinal; o tipo define pagar ou receber.</div>
+  {% for err in form_errors.original_value %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_received_value">Valor recebido/pago</label>
+  <input
+    type="number"
+    name="received_value"
+    id="id_received_value"
+    class="form-control"
+    step="0.01"
+    min="0.01"
+    value="{{ form_values.received_value }}"
+  />
+  <div class="form-text">Opcional. Informe o valor sem sinal.</div>
+  {% for err in form_errors.received_value %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_payment_date">Data de pagamento</label>
+  <input
+    type="date"
+    name="payment_date"
+    id="id_payment_date"
+    class="form-control"
+    value="{{ form_values.payment_date }}"
+  />
+  {% for err in form_errors.payment_date %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_fatura">Fatura</label>
+  <input
+    type="file"
+    name="fatura"
+    id="id_fatura"
+    class="form-control"
+    accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+  />
+  <div class="form-text">Opcional. Formatos aceitos: PDF, PNG ou JPG.</div>
+  {% if editing_entry.fatura %}
+    <div class="d-flex align-items-center justify-content-between gap-2 small mt-1">
+      <a href="{{ editing_entry.fatura.url }}" target="_blank" rel="noopener">
+        <i class="bi bi-paperclip me-1"></i>Ver arquivo atual
+      </a>
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="fatura-clear" id="fatura-clear_id" />
+        <label class="form-check-label text-muted" for="fatura-clear_id">Remover</label>
+      </div>
+    </div>
+  {% endif %}
+  {% for err in form_errors.fatura %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>
+
+<div class="mb-3">
+  <label class="form-label" for="id_comprovante">Comprovante</label>
+  <input
+    type="file"
+    name="comprovante"
+    id="id_comprovante"
+    class="form-control"
+    accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+  />
+  <div class="form-text">Opcional. Formatos aceitos: PDF, PNG ou JPG.</div>
+  {% if editing_entry.comprovante %}
+    <div class="d-flex align-items-center justify-content-between gap-2 small mt-1">
+      <a href="{{ editing_entry.comprovante.url }}" target="_blank" rel="noopener">
+        <i class="bi bi-paperclip me-1"></i>Ver arquivo atual
+      </a>
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" name="comprovante-clear" id="comprovante-clear_id" />
+        <label class="form-check-label text-muted" for="comprovante-clear_id">Remover</label>
+      </div>
+    </div>
+  {% endif %}
+  {% for err in form_errors.comprovante %}
+    <div class="text-danger small">{{ err }}</div>
+  {% endfor %}
+</div>

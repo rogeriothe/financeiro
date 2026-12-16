@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% load static fmt %}
+
+{% block title %}Lançamentos financeiros · Maneki-neko{% endblock %}
+
+{% block content %}
+<div
+  id="entries-page"
+  class="mb-5"
+  data-start-visible="{% if form_visible %}true{% else %}false{% endif %}"
+  data-is-editing="{% if editing_entry %}true{% else %}false{% endif %}"
+>
+  <!-- Cabeçalho da página -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Lançamentos</h1>
+      <div class="small text-muted tabular-nums">
+        Contas a pagar e receber · {{ total_filtered_count }} {% if total_filtered_count == 1 %}registro{% else %}registros{% endif %}
+      </div>
+    </div>
+    <button
+      type="button"
+      class="btn btn-primary"
+      id="open-entry-offcanvas-btn"
+    >
+      <i class="bi bi-plus-lg me-1"></i>Novo lançamento
+    </button>
+  </div>
+
+  <!-- Resumo em 3 blocos consolidados -->
+  <div id="entries-summary" class="mb-3">
+    {% include "entries/partials/entry_summary.html" %}
+  </div>
+
+  <!-- Barra de filtros rápidos -->
+  <div class="entry-toolbar mb-3">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+      <div class="agenda-segmented flex-wrap" role="group" aria-label="Filtrar por status">
+        <a
+          href="{% url 'entries:list' %}{% if status_links.all %}?{{ status_links.all }}{% endif %}"
+          class="agenda-seg-btn{% if selected_status == "all" %} active{% endif %}"
+        >
+          Todos <span class="entry-seg-count tabular-nums">{{ status_counts.all }}</span>
+        </a>
+        <a
+          href="{% url 'entries:list' %}{% if status_links.open %}?{{ status_links.open }}{% endif %}"
+          class="agenda-seg-btn{% if selected_status == "open" %} active{% endif %}"
+        >
+          Em aberto <span class="entry-seg-count tabular-nums">{{ status_counts.open }}</span>
+        </a>
+        <a
+          href="{% url 'entries:list' %}{% if status_links.overdue %}?{{ status_links.overdue }}{% endif %}"
+          class="agenda-seg-btn{% if selected_status == "overdue" %} active{% endif %}{% if status_counts.overdue > 0 %} entry-seg-overdue{% endif %}"
+        >
+          Vencidos
+          {% if status_counts.overdue > 0 %}
+            <span class="entry-overdue-count tabular-nums">{{ status_counts.overdue }}</span>
+          {% else %}
+            <span class="entry-seg-count tabular-nums">0</span>
+          {% endif %}
+        </a>
+        <a
+          href="{% url 'entries:list' %}{% if status_links.paid %}?{{ status_links.paid }}{% endif %}"
+          class="agenda-seg-btn{% if selected_status == "paid" %} active{% endif %}"
+        >
+          Liquidados <span class="entry-seg-count tabular-nums">{{ status_counts.paid }}</span>
+        </a>
+      </div>
+
+      {% if has_active_filters %}
+        <a href="{% url 'entries:list' %}" class="btn btn-link btn-sm text-decoration-none text-muted px-2">
+          <i class="bi bi-x-circle me-1"></i>Limpar filtros
+        </a>
+      {% endif %}
+    </div>
+
+    <form method="get" action="{% url 'entries:list' %}" id="entries-filter-form">
+      {% if selected_status != "all" %}
+        <input type="hidden" name="status" value="{{ selected_status }}" />
+      {% endif %}
+      <input type="hidden" name="sort" value="{{ sort_by }}" />
+      <input type="hidden" name="dir" value="{{ sort_direction }}" />
+      <div class="row g-2 align-items-center">
+        <div class="col-12 col-lg-4">
+          <div class="input-group input-group-sm">
+            <span class="input-group-text bg-white text-muted border-end-0">
+              <i class="bi bi-search"></i>
+            </span>
+            <input
+              type="search"
+              name="q"
+              class="form-control border-start-0"
+              placeholder="Buscar descrição, categoria ou centro..."
+              value="{{ search_query }}"
+              aria-label="Buscar lançamentos"
+            />
+          </div>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <select name="month" class="form-select form-select-sm" aria-label="Filtrar por mês" onchange="this.form.submit()">
+            <option value="">Todos os meses</option>
+            {% for m in available_months %}
+              <option value="{{ m.value }}" {% if selected_month == m.value %}selected{% endif %}>
+                {{ m.label }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-6 col-md-4 col-lg-2">
+          <select name="kind" class="form-select form-select-sm" aria-label="Filtrar por tipo" onchange="this.form.submit()">
+            <option value="all" {% if selected_kind == "all" %}selected{% endif %}>Todos os tipos</option>
+            <option value="receber" {% if selected_kind == "receber" %}selected{% endif %}>Receber</option>
+            <option value="pagar" {% if selected_kind == "pagar" %}selected{% endif %}>Pagar</option>
+          </select>
+        </div>
+        <div class="col-12 col-md-4 col-lg-3">
+          <select name="cost_center" class="form-select form-select-sm" aria-label="Filtrar por centro de custo" onchange="this.form.submit()">
+            <option value="">Todos centros de custo</option>
+            {% for cc in cost_centers %}
+              <option value="{{ cc.id }}" {% if selected_cost_center == cc.id|stringformat:"s" %}selected{% endif %}>
+                {{ cc.description }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-12 col-lg-1 d-grid">
+          <button class="btn btn-outline-secondary btn-sm" type="submit">
+            Filtrar
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+
+  <!-- Tabela em largura total -->
+  <div class="inv-surface overflow-hidden">
+    {% include "entries/partials/entry_table.html" %}
+  </div>
+</div>
+
+<!-- Painel lateral deslizante (Offcanvas) para Novo / Editar lançamento -->
+<div
+  class="offcanvas offcanvas-end entry-offcanvas"
+  tabindex="-1"
+  id="entryOffcanvas"
+  aria-labelledby="entryOffcanvasLabel"
+>
+  <div class="offcanvas-header border-bottom">
+    <div>
+      <h5 class="offcanvas-title fw-semibold mb-0" id="entryOffcanvasLabel">
+        {% if editing_entry %}Editar lançamento{% else %}Novo lançamento{% endif %}
+      </h5>
+      <div class="small text-muted" id="entryOffcanvasSubtitle">
+        {% if editing_entry %}Atualize os dados do lançamento selecionado{% else %}Informe os dados da conta a pagar ou receber{% endif %}
+      </div>
+    </div>
+    {% if editing_entry %}
+      <a href="{{ current_entries_url }}" class="btn-close" aria-label="Fechar"></a>
+    {% else %}
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Fechar"></button>
+    {% endif %}
+  </div>
+  <div class="offcanvas-body">
+    <div id="entry-form">
+      {% include "entries/partials/entry_form.html" %}
+    </div>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const pageEl = document.getElementById("entries-page");
+    const offcanvasEl = document.getElementById("entryOffcanvas");
+    const openBtn = document.getElementById("open-entry-offcanvas-btn");
+    if (!pageEl || !offcanvasEl || typeof bootstrap === "undefined") {
+      return;
+    }
+
+    const offcanvas = bootstrap.Offcanvas.getOrCreateInstance(offcanvasEl);
+    const startVisible = pageEl.dataset.startVisible === "true";
+    const isEditing = pageEl.dataset.isEditing === "true";
+
+    offcanvasEl.addEventListener("shown.bs.offcanvas", function () {
+      const firstInput = offcanvasEl.querySelector(
+        "input:not([type='hidden']):not([disabled]), select:not([disabled])"
+      );
+      if (firstInput) {
+        firstInput.focus();
+      }
+    });
+
+    if (openBtn) {
+      openBtn.addEventListener("click", function () {
+        if (isEditing) {
+          const form = document.getElementById("entry-main-form");
+          const titleEl = document.getElementById("entryOffcanvasLabel");
+          const subtitleEl = document.getElementById("entryOffcanvasSubtitle");
+          const submitBtn = document.getElementById("entry-form-submit-btn");
+          if (form) {
+            form.action = "/entries/create/";
+            form.reset();
+            const desc = form.querySelector("#id_description");
+            if (desc) desc.value = "";
+            const orig = form.querySelector("#id_original_value");
+            if (orig) orig.value = "";
+            const rec = form.querySelector("#id_received_value");
+            if (rec) rec.value = "";
+            const payDate = form.querySelector("#id_payment_date");
+            if (payDate) payDate.value = "";
+            const pagar = form.querySelector("#id_tipo_pagar");
+            if (pagar) pagar.checked = true;
+          }
+          if (titleEl) titleEl.textContent = "Novo lançamento";
+          if (subtitleEl) subtitleEl.textContent = "Informe os dados da conta a pagar ou receber";
+          if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-check2 me-1"></i>Salvar lançamento';
+        }
+        offcanvas.show();
+      });
+    }
+
+    if (startVisible) {
+      offcanvas.show();
+    }
+  });
+</script>
+{% endblock %}

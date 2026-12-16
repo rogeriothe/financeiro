@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+{% load static fmt %}
+
+{% block title %}Dashboard · Maneki-neko{% endblock %}
+
+{% block content %}
+<div class="mb-5">
+  <!-- Cabeçalho e filtro -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Dashboard financeiro</h1>
+      <div class="small text-muted">Fluxo realizado mês a mês nos últimos 12 meses</div>
+    </div>
+
+    <form method="get" action="{% url 'dashboard' %}" class="d-flex flex-wrap align-items-center gap-2">
+      <label class="small text-muted mb-0" for="id_cost_center">Centro de custo:</label>
+      <select
+        id="id_cost_center"
+        name="cost_center"
+        class="form-select form-select-sm"
+        style="width: auto; min-width: 190px;"
+        onchange="this.form.submit()"
+      >
+        <option value="">Todos os centros</option>
+        {% for cost_center in cost_centers %}
+          <option value="{{ cost_center.id }}" {% if selected_cost_center == cost_center.id|stringformat:"s" %}selected{% endif %}>
+            {{ cost_center.description }}
+          </option>
+        {% endfor %}
+      </select>
+      {% if selected_cost_center %}
+        <a href="{% url 'dashboard' %}" class="btn btn-link btn-sm text-decoration-none text-muted px-1">Limpar</a>
+      {% endif %}
+    </form>
+  </div>
+
+  <!-- 3 KPIs consolidados -->
+  <div class="row g-3 mb-4">
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-arrow-up-right text-success me-1"></i>Total recebido
+        </div>
+        <div class="inv-kpi-value text-success tabular-nums">
+          R$ {{ total_received|brl }}
+        </div>
+        <div class="inv-kpi-sub">Lançamentos liquidados nos últimos 12 meses</div>
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-arrow-down-right text-danger me-1"></i>Total pago
+        </div>
+        <div class="inv-kpi-value text-danger tabular-nums">
+          R$ {{ total_paid|brl }}
+        </div>
+        <div class="inv-kpi-sub">Saídas liquidadas nos últimos 12 meses</div>
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-wallet2 text-secondary me-1"></i>Saldo do período
+        </div>
+        <div class="inv-kpi-value tabular-nums {% if net_balance >= 0 %}text-success{% else %}text-danger{% endif %}">
+          R$ {% if net_balance >= 0 %}+{% else %}-{% endif %}{{ net_balance|absval|brl }}
+        </div>
+        <div class="inv-kpi-sub">
+          {% if net_balance > 0 %}Resultado positivo no período{% else %}{% if net_balance < 0 %}Resultado negativo no período{% else %}Receitas e despesas equilibradas{% endif %}{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gráfico mensal -->
+  <div class="inv-surface p-3 p-md-4 mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+      <div>
+        <h2 class="h6 fw-bold mb-0">Recebido x pago mês a mês</h2>
+        <div class="small text-muted">Baseado na data de pagamento dos lançamentos liquidados</div>
+      </div>
+    </div>
+    <div class="chart-wrapper">
+      <canvas id="cashflow-chart"></canvas>
+    </div>
+  </div>
+
+  <!-- Resumo mensal -->
+  <div class="inv-surface overflow-hidden">
+    <div class="px-3 py-3 border-bottom d-flex align-items-center justify-content-between">
+      <h2 class="h6 fw-bold mb-0">Resumo mensal</h2>
+      <span class="small text-muted tabular-nums">12 meses</span>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 entries-table-balanced">
+        <thead>
+          <tr>
+            <th>Mês</th>
+            <th class="text-end">Recebido</th>
+            <th class="text-end">Pago</th>
+            <th class="text-end">Saldo do mês</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in chart_rows %}
+            <tr>
+              <td class="fw-medium tabular-nums">{{ row.label }}</td>
+              <td class="text-end tabular-nums text-success">
+                R$ {{ row.recebido|brl }}
+              </td>
+              <td class="text-end tabular-nums text-danger">
+                R$ {{ row.pago|brl }}
+              </td>
+              <td class="text-end tabular-nums fw-semibold {% if row.saldo > 0 %}text-success{% else %}{% if row.saldo < 0 %}text-danger{% else %}text-muted{% endif %}{% endif %}">
+                {% if row.saldo > 0 %}+{% else %}{% if row.saldo < 0 %}-{% endif %}{% endif %}R$ {{ row.saldo|absval|brl }}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+  (function () {
+    const canvas = document.getElementById("cashflow-chart");
+    if (!canvas || typeof Chart === "undefined") {
+      return;
+    }
+
+    const fmtBRL = (val) =>
+      "R$ " + Number(val || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    new Chart(canvas, {
+      type: "bar",
+      data: {
+        labels: {{ chart_labels|tojson }},
+        datasets: [
+          {
+            label: "Recebido",
+            data: {{ received_data|tojson }},
+            backgroundColor: "rgba(21, 128, 61, 0.85)",
+            borderRadius: 6,
+            maxBarThickness: 28,
+          },
+          {
+            label: "Pago",
+            data: {{ paid_data|tojson }},
+            backgroundColor: "rgba(185, 28, 28, 0.82)",
+            borderRadius: 6,
+            maxBarThickness: 28,
+          },
+        ],
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: {
+          mode: "index",
+          intersect: false,
+        },
+        plugins: {
+          legend: {
+            position: "bottom",
+            labels: {
+              usePointStyle: true,
+              boxWidth: 8,
+              padding: 16,
+            },
+          },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                return ctx.dataset.label + ": " + fmtBRL(ctx.parsed.y);
+              },
+            },
+          },
+        },
+        scales: {
+          x: {
+            grid: {
+              display: false,
+            },
+            ticks: {
+              color: "#64748b",
+            },
+          },
+          y: {
+            beginAtZero: true,
+            grid: {
+              color: "#eef2f6",
+            },
+            ticks: {
+              color: "#64748b",
+              callback: function (value) {
+                return "R$ " + Number(value).toLocaleString("pt-BR");
+              },
+            },
+          },
+        },
+      },
+    });
+  })();
+</script>
+{% endblock %}

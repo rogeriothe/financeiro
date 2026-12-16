@@ -1,0 +1,302 @@
+{% extends "base.html" %}
+{% load static fmt %}
+
+{% block title %}Cartões · Maneki-neko{% endblock %}
+
+{% block content %}
+<div
+  id="cartoes-page"
+  class="mb-5"
+  data-start-visible="{% if form_visible %}true{% else %}false{% endif %}"
+  data-is-editing="{% if editing_cartao %}true{% else %}false{% endif %}"
+>
+  <!-- Cabeçalho -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Cartões de crédito</h1>
+      <div class="small text-muted tabular-nums">
+        {{ cartoes|length }} {% if cartoes|length == 1 %}cartão cadastrado{% else %}cartões cadastrados{% endif %}
+      </div>
+    </div>
+    <button type="button" class="btn btn-primary" id="open-cartao-offcanvas-btn">
+      <i class="bi bi-plus-lg me-1"></i>Novo cartão
+    </button>
+  </div>
+
+  <!-- 3 KPIs consolidados -->
+  <div class="row g-3 mb-4">
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">Limite total</div>
+        <div class="inv-kpi-value text-dark tabular-nums">
+          R$ {{ total_limite|brl }}
+        </div>
+        <div class="inv-kpi-sub">Soma dos limites cadastrados</div>
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="d-flex align-items-center justify-content-between mb-1">
+          <div class="inv-kpi-label mb-0">Limite utilizado</div>
+          <span class="small fw-semibold tabular-nums {% if total_uso_pct >= 90 %}text-danger{% else %}{% if total_uso_pct >= 75 %}text-warning{% else %}text-primary{% endif %}{% endif %}">
+            {{ total_uso_pct }}%
+          </span>
+        </div>
+        <div class="inv-kpi-value text-dark tabular-nums">
+          R$ {{ total_utilizado|brl }}
+        </div>
+        <div class="entry-progress mt-2" role="progressbar" aria-valuenow="{{ total_uso_pct }}" aria-valuemin="0" aria-valuemax="100">
+          <div
+            class="entry-progress-bar {% if total_uso_pct >= 90 %}entry-progress-bar-danger{% else %}{% if total_uso_pct >= 75 %}entry-progress-bar-warning{% else %}entry-progress-bar-primary{% endif %}{% endif %}"
+            style="width: {{ total_uso_pct }}%;"
+          ></div>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">Limite disponível</div>
+        <div class="inv-kpi-value text-success tabular-nums">
+          R$ {{ total_disponivel|brl }}
+        </div>
+        <div class="inv-kpi-sub">Disponível para novas compras</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tabela em largura total -->
+  <div class="inv-surface overflow-hidden">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 entries-table-balanced">
+        <thead>
+          <tr>
+            <th>Cartão</th>
+            <th>Fechamento</th>
+            <th>Vencimento</th>
+            <th class="text-end">Limite total</th>
+            <th style="min-width: 210px;">Uso do limite</th>
+            <th class="text-end">Disponível</th>
+            <th class="text-end">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if cartoes and cartoes|length > 0 %}
+            {% for cartao in cartoes %}
+              
+              <tr>
+                <td>
+                  <div class="fw-semibold text-dark">{{ cartao.nome_apelido }}</div>
+                </td>
+                <td class="tabular-nums text-body-secondary">Dia {{ cartao.dia_fechamento }}</td>
+                <td class="tabular-nums text-body-secondary">Dia {{ cartao.dia_vencimento }}</td>
+                <td class="text-end tabular-nums fw-medium">
+                  R$ {{ cartao.limite_total|brl }}
+                </td>
+                <td>
+                  <div class="d-flex align-items-center justify-content-between small tabular-nums mb-1">
+                    <span class="text-muted">R$ {{ cartao.limite_utilizado|brl }}</span>
+                    <span class="fw-semibold {% if cartao.uso_pct >= 90 %}text-danger{% else %}{% if cartao.uso_pct >= 75 %}text-warning{% else %}text-secondary{% endif %}{% endif %}">
+                      {{ cartao.uso_pct }}%
+                    </span>
+                  </div>
+                  <div class="entry-progress" role="progressbar" aria-valuenow="{{ cartao.uso_pct }}" aria-valuemin="0" aria-valuemax="100">
+                    <div class="entry-progress-bar {% if cartao.uso_pct >= 90 %}entry-progress-bar-danger{% elif cartao.uso_pct >= 75 %}entry-progress-bar-warning{% else %}entry-progress-bar-primary{% endif %}" style="width: {{ cartao.uso_pct }}%;"></div>
+                  </div>
+                </td>
+                <td class="text-end tabular-nums fw-semibold text-success">
+                  R$ {{ cartao.limite_disponivel|brl }}
+                </td>
+                <td class="text-end">
+                  <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                    <a
+                      href="{% url 'cartao:fatura_list' %}?cartao={{ cartao.id }}"
+                      class="btn btn-outline-secondary btn-sm entry-action-btn"
+                      title="Ver fatura"
+                      aria-label="Ver fatura"
+                    >
+                      <i class="bi bi-receipt"></i>
+                    </a>
+                    <a
+                      href="{% url 'cartao:cartao_edit' cartao.id %}"
+                      class="btn btn-outline-secondary btn-sm entry-action-btn"
+                      title="Editar cartão"
+                      aria-label="Editar cartão"
+                    >
+                      <i class="bi bi-pencil-square"></i>
+                    </a>
+                    <form method="post" action="{% url 'cartao:cartao_delete' cartao.id %}" class="d-inline">{% csrf_token %}
+                      <button
+                        type="submit"
+                        class="btn btn-outline-danger btn-sm entry-action-btn"
+                        title="Excluir cartão"
+                        aria-label="Excluir cartão"
+                        onclick="return confirm('Deseja remover este cartão?');"
+                      >
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          {% else %}
+            <tr>
+              <td colspan="7" class="text-center py-5 text-muted">
+                <i class="bi bi-credit-card fs-4 d-block mb-1"></i>
+                Nenhum cartão cadastrado ainda.
+              </td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Offcanvas lateral para Novo / Editar cartão -->
+<div
+  class="offcanvas offcanvas-end entry-offcanvas"
+  tabindex="-1"
+  id="cartaoOffcanvas"
+  aria-labelledby="cartaoOffcanvasLabel"
+>
+  <div class="offcanvas-header border-bottom">
+    <div>
+      <h5 class="offcanvas-title fw-semibold mb-0" id="cartaoOffcanvasLabel">
+        {% if editing_cartao %}Editar cartão{% else %}Novo cartão{% endif %}
+      </h5>
+      <div class="small text-muted" id="cartaoOffcanvasSubtitle">
+        {% if editing_cartao %}Atualize os dados do cartão selecionado{% else %}Defina o apelido, ciclo de fatura e limite{% endif %}
+      </div>
+    </div>
+    {% if editing_cartao %}
+      <a href="{% url 'cartao:cartao_list' %}" class="btn-close" aria-label="Fechar"></a>
+    {% else %}
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Fechar"></button>
+    {% endif %}
+  </div>
+  <div class="offcanvas-body">
+    <form method="post" action="{{ form_action }}" id="cartao-main-form" novalidate>{% csrf_token %}
+      <div class="mb-3">
+        <label class="form-label" for="id_nome_apelido">Nome / apelido</label>
+        <input
+          type="text"
+          name="nome_apelido"
+          id="id_nome_apelido"
+          class="form-control"
+          placeholder="Ex.: Nubank"
+          value="{{ form_values.nome_apelido }}"
+          required
+        />
+        {% for err in form_errors.nome_apelido %}
+          <div class="text-danger small mt-1">{{ err }}</div>
+        {% endfor %}
+      </div>
+
+      <div class="row g-3 mb-3">
+        <div class="col-6">
+          <label class="form-label" for="id_dia_fechamento">Dia de fechamento</label>
+          <input
+            type="number"
+            name="dia_fechamento"
+            id="id_dia_fechamento"
+            class="form-control"
+            min="1"
+            max="31"
+            value="{{ form_values.dia_fechamento }}"
+            required
+          />
+          {% for err in form_errors.dia_fechamento %}
+            <div class="text-danger small mt-1">{{ err }}</div>
+          {% endfor %}
+        </div>
+        <div class="col-6">
+          <label class="form-label" for="id_dia_vencimento">Dia de vencimento</label>
+          <input
+            type="number"
+            name="dia_vencimento"
+            id="id_dia_vencimento"
+            class="form-control"
+            min="1"
+            max="31"
+            value="{{ form_values.dia_vencimento }}"
+            required
+          />
+          {% for err in form_errors.dia_vencimento %}
+            <div class="text-danger small mt-1">{{ err }}</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="mb-4">
+        <label class="form-label" for="id_limite_total">Limite total (R$)</label>
+        <input
+          type="number"
+          name="limite_total"
+          id="id_limite_total"
+          class="form-control"
+          step="0.01"
+          min="0.01"
+          value="{{ form_values.limite_total }}"
+          required
+        />
+        {% for err in form_errors.limite_total %}
+          <div class="text-danger small mt-1">{{ err }}</div>
+        {% endfor %}
+      </div>
+
+      <div class="d-flex align-items-center gap-2 pt-3 border-top">
+        <button type="submit" class="btn btn-primary flex-grow-1" id="cartao-form-submit-btn">
+          <i class="bi bi-check2 me-1"></i>{% if editing_cartao %}Atualizar cartão{% else %}Salvar cartão{% endif %}
+        </button>
+        {% if editing_cartao %}
+          <a href="{% url 'cartao:cartao_list' %}" class="btn btn-outline-secondary">Cancelar</a>
+        {% else %}
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="offcanvas">Cancelar</button>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const pageEl = document.getElementById("cartoes-page");
+    const offcanvasEl = document.getElementById("cartaoOffcanvas");
+    const openBtn = document.getElementById("open-cartao-offcanvas-btn");
+    if (!pageEl || !offcanvasEl || typeof bootstrap === "undefined") return;
+
+    const offcanvas = bootstrap.Offcanvas.getOrCreateInstance(offcanvasEl);
+    const startVisible = pageEl.dataset.startVisible === "true";
+    const isEditing = pageEl.dataset.isEditing === "true";
+
+    offcanvasEl.addEventListener("shown.bs.offcanvas", function () {
+      const firstInput = offcanvasEl.querySelector("input:not([type='hidden'])");
+      if (firstInput) firstInput.focus();
+    });
+
+    if (openBtn) {
+      openBtn.addEventListener("click", function () {
+        if (isEditing) {
+          const form = document.getElementById("cartao-main-form");
+          const titleEl = document.getElementById("cartaoOffcanvasLabel");
+          const subEl = document.getElementById("cartaoOffcanvasSubtitle");
+          const submitBtn = document.getElementById("cartao-form-submit-btn");
+          if (form) {
+            form.action = "/cartao/cartoes/create/";
+            form.querySelectorAll("input").forEach((el) => { el.value = ""; });
+          }
+          if (titleEl) titleEl.textContent = "Novo cartão";
+          if (subEl) subEl.textContent = "Defina o apelido, ciclo de fatura e limite";
+          if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-check2 me-1"></i>Salvar cartão';
+        }
+        offcanvas.show();
+      });
+    }
+
+    if (startVisible) {
+      offcanvas.show();
+    }
+  });
+</script>
+{% endblock %}

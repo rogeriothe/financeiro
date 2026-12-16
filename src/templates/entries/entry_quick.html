@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Lançamento rápido · Maneki-neko{% endblock %}
+
+{% block extra_head %}
+  <link rel="stylesheet" href="{% static 'css/quick_entry.css' %}" />
+{% endblock %}
+
+{% block content %}
+<form method="post" action="{% url 'entries:quick' %}" id="quick-entry" class="inv-surface p-3 p-md-4 mb-5" novalidate>
+  {% csrf_token %}
+  <h1 class="h4 fw-bold mb-3 agenda-month-title">Lançamento rápido</h1>
+
+  {% for error in form.non_field_errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
+
+  <div class="quick-grid mb-3" id="quick-tipo">
+    {% for option in form.tipo_lancamento %}
+      <label class="quick-tile quick-{{ option.data.value }}">
+        {{ option.tag }}
+        <i class="bi {% if option.data.value == 'pagar' %}bi-arrow-down-right{% else %}bi-arrow-up-right{% endif %}"></i>
+        <span>{{ option.choice_label }}</span>
+      </label>
+    {% endfor %}
+  </div>
+  {% for error in form.tipo_lancamento.errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
+
+  <div class="mb-3">
+    <label class="form-label" for="{{ form.original_value.id_for_label }}">Valor (R$)</label>
+    <div class="quick-value">{{ form.original_value }}</div>
+    {% for error in form.original_value.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+  </div>
+
+  <div class="mb-3">
+    <label class="form-label" for="{{ form.description.id_for_label }}">Descrição</label>
+    {{ form.description }}
+    {% for error in form.description.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+  </div>
+
+  <div class="form-label">Forma de pagamento</div>
+  <div class="quick-grid mb-3" id="quick-forma">
+    {% for option in form.forma_pagamento %}
+      <label class="quick-tile">
+        {{ option.tag }}
+        <i class="bi {% if option.data.value == 'PIX' %}bi-qr-code{% elif option.data.value == 'Espécie' %}bi-cash-stack{% elif option.data.value == 'Crédito' %}bi-credit-card{% else %}bi-credit-card-2-front{% endif %}"></i>
+        <span>{{ option.choice_label }}</span>
+      </label>
+    {% endfor %}
+  </div>
+  {% for error in form.forma_pagamento.errors %}<div class="text-danger small mb-2">{{ error }}</div>{% endfor %}
+
+  <div class="row g-3 mb-3">
+    <div class="col-12 col-sm-6">
+      <label class="form-label" for="{{ form.category.id_for_label }}">Categoria</label>
+      {{ form.category }}
+      {% for error in form.category.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+    <div class="col-12 col-sm-6">
+      <label class="form-label" for="{{ form.due_date.id_for_label }}">Vencimento</label>
+      {{ form.due_date }}
+      {% for error in form.due_date.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+    </div>
+  </div>
+
+  <label class="quick-tile quick-pago mb-3">
+    {{ form.pago }}
+    <i class="bi bi-check2-square"></i>
+    <span>{{ form.pago.label }}</span>
+  </label>
+
+  <button type="submit" class="btn btn-primary btn-lg w-100">
+    <i class="bi bi-check-lg me-1"></i>Salvar
+  </button>
+</form>
+{% endblock %}

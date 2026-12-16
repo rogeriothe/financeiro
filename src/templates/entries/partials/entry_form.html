@@ -1,0 +1,15 @@
+{% load fmt %}
+<form method="post" action="{{ form_action }}" enctype="multipart/form-data" id="entry-main-form" novalidate>{% csrf_token %}
+  <input type="hidden" name="return_to" value="{{ current_entries_url }}" />
+  {% include "entries/partials/entry_form_fields.html" %}
+  <div class="d-flex align-items-center gap-2 pt-3 mt-2 border-top">
+    <button type="submit" class="btn btn-primary flex-grow-1" id="entry-form-submit-btn">
+      <i class="bi bi-check2 me-1"></i>{% if editing_entry %}Atualizar lançamento{% else %}Salvar lançamento{% endif %}
+    </button>
+    {% if editing_entry %}
+      <a class="btn btn-outline-secondary" href="{{ current_entries_url }}">Cancelar</a>
+    {% else %}
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="offcanvas">Cancelar</button>
+    {% endif %}
+  </div>
+</form>

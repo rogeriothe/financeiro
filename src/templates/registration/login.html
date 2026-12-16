@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+
+{% block title %}Entrar | Maneki-neko{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center py-4 py-md-5">
+  <div class="col-12 col-sm-9 col-md-6 col-lg-4">
+    <div class="inv-surface p-4 p-md-4">
+      <div class="mb-4">
+        <h1 class="h4 fw-bold mb-1 agenda-month-title">Acessar sua conta</h1>
+        <p class="small text-muted mb-0">Informe suas credenciais para continuar no Maneki-neko.</p>
+      </div>
+
+      <form method="post" action="{% url 'login' %}" novalidate>{% csrf_token %}
+        {% if form.errors %}
+          <div class="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 small" role="alert">
+            <i class="bi bi-exclamation-octagon-fill flex-shrink-0"></i>
+            <div>{% firstof form.non_field_errors.0 "Informe usuário e senha para continuar." %}</div>
+          </div>
+        {% endif %}
+
+        <div class="mb-3">
+          <label for="id_username" class="form-label small fw-semibold">Usuário</label>
+          <input
+            type="text"
+            name="username"
+            id="id_username"
+            autocomplete="username"
+            class="form-control"
+            value="{{ form.username.value|default:"" }}"
+            required
+            autofocus
+          />
+        </div>
+
+        <div class="mb-4">
+          <label for="id_password" class="form-label small fw-semibold">Senha</label>
+          <input
+            type="password"
+            name="password"
+            id="id_password"
+            class="form-control"
+            autocomplete="current-password"
+            required
+          />
+        </div>
+
+        {% if next %}
+          <input type="hidden" name="next" value="{{ next }}">
+        {% endif %}
+
+        <div class="d-grid">
+          <button type="submit" class="btn btn-primary">
+            Entrar <i class="bi bi-arrow-right ms-1"></i>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

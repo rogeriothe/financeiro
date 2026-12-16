@@ -1,0 +1,202 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, shrink-to-fit=no"
+    />
+    <title>{% block title %}Maneki-neko{% endblock %}</title>
+    <link rel="icon" type="image/jpeg" href="{% static 'images/maneki_neko_logo.jpg' %}" />
+    <meta
+      name="description"
+      content="Maneki-neko — aplicação web para gestão de contas a pagar e receber, cartões de crédito, faturas, inbox e quadro de tarefas."
+    />
+    <meta property="og:title" content="Maneki-neko" />
+    <meta
+      property="og:description"
+      content="Maneki-neko — aplicação web para gestão de contas a pagar e receber, cartões de crédito, faturas, inbox e quadro de tarefas."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+      crossorigin="anonymous"
+    />
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="{% static 'css/app.css' %}" />
+    {% block extra_head %}{% endblock %}
+  </head>
+  <body>
+    {% with ns=request.resolver_match.namespace nav=request.resolver_match.url_name|default:"" %}
+    <header class="app-topbar mb-4">
+      <nav class="navbar navbar-expand-lg py-0">
+        <div class="container app-topbar-inner">
+          <a class="app-brand" href="{% url 'home' %}">
+            <img
+              src="{% static 'images/maneki_neko_logo.jpg' %}"
+              alt="Logo Maneki-neko"
+              class="app-brand-logo"
+              width="36"
+              height="36"
+              referrerpolicy="no-referrer"
+            />
+            <span>Maneki-neko</span>
+          </a>
+
+          {% if user.is_authenticated %}
+            <button
+              class="navbar-toggler app-nav-toggler"
+              type="button"
+              data-bs-toggle="collapse"
+              data-bs-target="#appMainNav"
+              aria-controls="appMainNav"
+              aria-expanded="false"
+              aria-label="Abrir navegação"
+            >
+              <i class="bi bi-list fs-5"></i>
+            </button>
+
+            <div class="collapse navbar-collapse" id="appMainNav">
+              <ul class="navbar-nav mx-lg-auto app-nav-list">
+                <li class="nav-item">
+                  <a
+                    class="app-nav-link{% if nav == 'home' or nav == 'agenda' %} active{% endif %}"
+                    href="{% url 'home' %}"
+                  >
+                    <i class="bi bi-calendar3 app-nav-icon" aria-hidden="true"></i>
+                    <span>Agenda</span>
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a
+                    class="app-nav-link{% if nav == 'dashboard' %} active{% endif %}"
+                    href="{% url 'dashboard' %}"
+                  >
+                    <i class="bi bi-bar-chart-line app-nav-icon" aria-hidden="true"></i>
+                    <span>Dashboard</span>
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a
+                    class="app-nav-link{% if ns == 'entries' and not 'inbox' in nav %} active{% endif %}"
+                    href="{% url 'entries:list' %}"
+                  >
+                    <i class="bi bi-arrow-left-right app-nav-icon" aria-hidden="true"></i>
+                    <span>Lançamentos</span>
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a
+                    class="app-nav-link{% if ns == 'investimentos' %} active{% endif %}"
+                    href="{% url 'investimentos:index' %}"
+                  >
+                    <i class="bi bi-graph-up-arrow app-nav-icon" aria-hidden="true"></i>
+                    <span>Investimentos</span>
+                  </a>
+                </li>
+                <li class="nav-item dropdown">
+                  <a
+                    class="app-nav-link dropdown-toggle{% if ns == 'cartao' %} active{% endif %}"
+                    href="#"
+                    role="button"
+                    data-bs-toggle="dropdown"
+                    aria-expanded="false"
+                  >
+                    <i class="bi bi-credit-card app-nav-icon" aria-hidden="true"></i>
+                    <span>Cartão</span>
+                  </a>
+                  <ul class="dropdown-menu app-dropdown-menu">
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'cartao' and 'cartao_' in nav %} active{% endif %}"
+                        href="{% url 'cartao:cartao_list' %}"
+                      >
+                        <i class="bi bi-credit-card me-2" aria-hidden="true"></i>Cartões
+                      </a>
+                    </li>
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'cartao' and 'fatura_' in nav %} active{% endif %}"
+                        href="{% url 'cartao:fatura_list' %}"
+                      >
+                        <i class="bi bi-receipt me-2" aria-hidden="true"></i>Faturas
+                      </a>
+                    </li>
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'cartao' and 'gasto_' in nav %} active{% endif %}"
+                        href="{% url 'cartao:gasto_list' %}"
+                      >
+                        <i class="bi bi-bag-check me-2" aria-hidden="true"></i>Gastos do cartão
+                      </a>
+                    </li>
+                  </ul>
+                </li>
+                <li class="nav-item">
+                  <a
+                    class="app-nav-link{% if ns == 'entries' and 'inbox' in nav %} active{% endif %}"
+                    href="{% url 'entries:inbox_list' %}"
+                  >
+                    <i class="bi bi-inbox app-nav-icon" aria-hidden="true"></i>
+                    <span>Inbox{% if inbox_pending_count %}<span class="app-nav-count tabular-nums ms-1">({{ inbox_pending_count }})</span>{% endif %}</span>
+                  </a>
+                </li>
+                <li class="nav-item">
+                  <a
+                    class="app-nav-link{% if ns == 'tarefas' %} active{% endif %}"
+                    href="{% url 'tarefas:board' %}"
+                  >
+                    <i class="bi bi-kanban app-nav-icon" aria-hidden="true"></i>
+                    <span>Tarefas</span>
+                  </a>
+                </li>
+              </ul>
+
+              <div class="app-user-zone">
+                <span class="app-user-name">{% firstof user.first_name user.username %}</span>
+                <a
+                  class="app-icon-btn{% if ns == 'configuracoes' %} active{% endif %}"
+                  href="{% url 'configuracoes:index' %}"
+                  title="Configurações"
+                  aria-label="Configurações"
+                >
+                  <i class="bi bi-gear"></i>
+                </a>
+                <a class="btn btn-outline-secondary btn-sm app-logout-btn" href="{% url 'logout' %}">Sair</a>
+              </div>
+            </div>
+          {% endif %}
+        </div>
+      </nav>
+    </header>
+    {% endwith %}
+
+    <main class="container">
+      {% if messages %}
+        <div class="mb-3">
+          {% for message in messages %}
+            <div class="alert alert-{% firstof message.tags "info" %} alert-dismissible fade show app-flash d-flex align-items-center gap-2" role="alert">
+              <i class="bi {% if message.tags == 'success' %}bi-check-circle-fill{% elif message.tags == 'danger' %}bi-exclamation-octagon-fill{% elif message.tags == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-info-circle-fill{% endif %}"></i>
+              <div class="flex-grow-1">{{ message }}</div>
+              <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    {% block extra_js %}{% endblock %}
+  </body>
+</html>
