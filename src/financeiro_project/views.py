@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
+from django.db.models import Q, QuerySet, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -16,6 +17,20 @@ from entries.models import CostCenter, Entry
 def _shift_month(year: int, month: int, offset: int) -> tuple[int, int]:
     zero_index = (year * 12) + (month - 1) + offset
     return zero_index // 12, (zero_index % 12) + 1
+
+
+def _open_totals(entries: QuerySet[Entry], today: date) -> dict[str, Decimal]:
+    """Total em aberto, com o que já venceu e o que ainda vence neste mês."""
+    next_month = date(*_shift_month(today.year, today.month, 1), 1)
+    totals = entries.aggregate(
+        total=Sum("original_value"),
+        vencido=Sum("original_value", filter=Q(due_date__lt=today)),
+        no_mes=Sum(
+            "original_value",
+            filter=Q(due_date__gte=today, due_date__lt=next_month),
+        ),
+    )
+    return {name: abs(value or Decimal("0.00")) for name, value in totals.items()}
 
 
 def _dashboard_context(request: HttpRequest) -> dict[str, object]:
@@ -40,10 +55,13 @@ def _dashboard_context(request: HttpRequest) -> dict[str, object]:
             for label in monthly_buckets
         ),
     ).select_related("cost_center")
+    open_entries = Entry.objects.open()
 
     if selected_cost_center:
         try:
-            entries = entries.filter(cost_center_id=int(selected_cost_center))
+            cost_center_id = int(selected_cost_center)
+            entries = entries.filter(cost_center_id=cost_center_id)
+            open_entries = open_entries.filter(cost_center_id=cost_center_id)
         except (TypeError, ValueError):
             selected_cost_center = ""
 
@@ -80,6 +98,8 @@ def _dashboard_context(request: HttpRequest) -> dict[str, object]:
         "total_received": total_received,
         "total_paid": total_paid,
         "net_balance": total_received - total_paid,
+        "a_pagar": _open_totals(open_entries.payables(), today),
+        "a_receber": _open_totals(open_entries.receivables(), today),
     }
 
 

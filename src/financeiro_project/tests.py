@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 from datetime import date
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -79,6 +80,43 @@ class DashboardViewTests(TestCase):
         self.assertContains(response, "500.0")
         self.assertContains(response, "120.0")
         self.assertNotContains(response, "80.0")
+
+    def test_dashboard_shows_open_totals(self) -> None:
+        today = date(2026, 12, 16)
+        for value, due_date, center in (
+            ("-10.00", date(2026, 12, 15), self.center_a),
+            ("-20.00", today, self.center_a),
+            ("-40.00", date(2027, 1, 1), self.center_b),
+            ("300.00", date(2026, 12, 31), self.center_a),
+        ):
+            Entry.objects.create(
+                description="Em aberto",
+                category=self.category,
+                cost_center=center,
+                due_date=due_date,
+                original_value=Decimal(value),
+            )
+
+        with patch("financeiro_project.views.timezone.localdate", return_value=today):
+            response = self.client.get(reverse("dashboard"))
+            filtered = self.client.get(
+                reverse("dashboard"), {"cost_center": self.center_a.pk}
+            )
+
+        self.assertContains(response, "A Pagar")
+        self.assertContains(response, "A Receber")
+        self.assertEqual(
+            response.context["a_pagar"],
+            {"total": Decimal("70"), "vencido": Decimal("10"), "no_mes": Decimal("20")},
+        )
+        self.assertEqual(
+            response.context["a_receber"],
+            {"total": Decimal("300"), "vencido": Decimal("0"), "no_mes": Decimal("300")},
+        )
+        self.assertEqual(filtered.context["a_pagar"]["total"], Decimal("30"))
+        self.assertContains(
+            filtered, f"kind=pagar&amp;cost_center={self.center_a.pk}"
+        )
 
 
 class EntryFormTests(TestCase):

@@ -9,7 +9,7 @@
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
     <div>
       <h1 class="h4 fw-bold mb-0 agenda-month-title">Dashboard financeiro</h1>
-      <div class="small text-muted">Fluxo realizado mês a mês nos últimos 12 meses</div>
+      <div class="small text-muted">Contas em aberto e fluxo realizado nos últimos 12 meses</div>
     </div>
 
     <form method="get" action="{% url 'dashboard' %}" class="d-flex flex-wrap align-items-center gap-2">
@@ -32,6 +32,44 @@
         <a href="{% url 'dashboard' %}" class="btn btn-link btn-sm text-decoration-none text-muted px-1">Limpar</a>
       {% endif %}
     </form>
+  </div>
+
+  <!-- Em aberto: todos os vencimentos, independe dos 12 meses -->
+  <div class="row g-3 mb-3">
+    <div class="col-12 col-md-6">
+      <div class="inv-kpi-card" id="dashboard-a-pagar">
+        <div class="inv-kpi-label">
+          <i class="bi bi-hourglass-split text-danger me-1"></i>A Pagar
+        </div>
+        <div class="inv-kpi-value text-danger tabular-nums">
+          R$ {{ a_pagar.total|brl }}
+        </div>
+        <div class="inv-kpi-sub d-flex flex-wrap justify-content-between gap-2 tabular-nums">
+          <span>
+            <span{% if a_pagar.vencido %} class="text-danger fw-semibold"{% endif %}>Vencido: R$ {{ a_pagar.vencido|brl }}</span>
+            · Ainda vence este mês: R$ {{ a_pagar.no_mes|brl }}
+          </span>
+          <a href="{% url 'entries:list' %}?status=open&amp;kind=pagar{% if selected_cost_center %}&amp;cost_center={{ selected_cost_center|urlencode }}{% endif %}">Ver lançamentos</a>
+        </div>
+      </div>
+    </div>
+    <div class="col-12 col-md-6">
+      <div class="inv-kpi-card" id="dashboard-a-receber">
+        <div class="inv-kpi-label">
+          <i class="bi bi-hourglass-split text-success me-1"></i>A Receber
+        </div>
+        <div class="inv-kpi-value text-success tabular-nums">
+          R$ {{ a_receber.total|brl }}
+        </div>
+        <div class="inv-kpi-sub d-flex flex-wrap justify-content-between gap-2 tabular-nums">
+          <span>
+            <span{% if a_receber.vencido %} class="text-danger fw-semibold"{% endif %}>Vencido: R$ {{ a_receber.vencido|brl }}</span>
+            · Ainda vence este mês: R$ {{ a_receber.no_mes|brl }}
+          </span>
+          <a href="{% url 'entries:list' %}?status=open&amp;kind=receber{% if selected_cost_center %}&amp;cost_center={{ selected_cost_center|urlencode }}{% endif %}">Ver lançamentos</a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- 3 KPIs consolidados -->
