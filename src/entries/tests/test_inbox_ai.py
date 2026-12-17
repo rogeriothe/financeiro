@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import logging
 from datetime import date
 from decimal import Decimal
 from unittest.mock import patch
@@ -7,7 +9,13 @@ from unittest.mock import patch
 from django.core.files.base import ContentFile
 from django.test import TestCase
 
-from core.ai import AIResponseError, AIUnavailableError, GeminiProvider, OpenAIProvider
+from core.ai import (
+    AIAttachment,
+    AIResponseError,
+    AIUnavailableError,
+    GeminiProvider,
+    OpenAIProvider,
+)
 from core.models import Category
 from entries.models import CostCenter, Entry, InboxItem
 from entries.services import inbox_ai
@@ -218,3 +226,60 @@ class ProviderSelectionTests(TestCase):
                 provider = inbox_ai.build_active_provider()
         self.assertIsInstance(provider, GeminiProvider)
         self.assertEqual(provider.model_name, "gemini-2.5-pro")
+
+
+class GeminiSchemaTests(TestCase):
+    """Usa o SDK real do Gemini; só o transporte HTTP é simulado."""
+
+    def setUp(self) -> None:
+        self.provider = GeminiProvider("key-test")
+        self.schema = inbox_ai.build_result_schema(
+            category_ids=[1, 2], cost_center_ids=[3]
+        )
+
+    def _generate(self):
+        from google.genai import types
+
+        body = {
+            "candidates": [
+                {"content": {"role": "model", "parts": [{"text": '{"amount": 35.9}'}]}}
+            ]
+        }
+        with patch.object(
+            self.provider.client._api_client,
+            "request",
+            return_value=types.HttpResponse(headers={}, body=json.dumps(body)),
+        ) as request:
+            payload = self.provider.generate_json(
+                prompt="Analise o comprovante.",
+                attachments=[AIAttachment(data=b"img", mime_type="image/jpeg")],
+                schema=self.schema,
+            )
+        self.assertEqual(payload, {"amount": 35.9})
+        request.assert_called_once()
+        return request.call_args.args[2]
+
+    def test_inbox_schema_is_sent_with_the_attachment(self) -> None:
+        sent = self._generate()
+        self.assertEqual(sent["generationConfig"]["responseJsonSchema"], self.schema)
+        self.assertIn("inlineData", sent["contents"][0]["parts"][0])
+
+    def test_schema_rejected_by_sdk_falls_back_to_plain_json(self) -> None:
+        original = self.provider.client.models.generate_content
+
+        def reject_schema(**kwargs):
+            if "response_json_schema" in kwargs["config"]:
+                raise AttributeError("'list' object has no attribute 'upper'")
+            return original(**kwargs)
+
+        with patch.object(
+            self.provider.client.models, "generate_content", side_effect=reject_schema
+        ):
+            with self.assertLogs("core.ai", level="WARNING"):
+                sent = self._generate()
+        self.assertNotIn("responseJsonSchema", sent["generationConfig"])
+
+
+class HttpxLoggingTests(TestCase):
+    def test_request_urls_are_not_logged(self) -> None:
+        self.assertFalse(logging.getLogger("httpx").isEnabledFor(logging.INFO))

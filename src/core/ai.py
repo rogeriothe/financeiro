@@ -159,7 +159,12 @@ class GeminiProvider(BaseAIProvider):
 
         config: dict[str, Any] | None = None
         if schema is not None:
-            config = {"response_mime_type": "application/json", "response_schema": schema}
+            # response_json_schema aceita JSON Schema padrão; response_schema usa um
+            # dialeto próprio que não suporta "type" em lista (ex.: ["string", "null"]).
+            config = {
+                "response_mime_type": "application/json",
+                "response_json_schema": schema,
+            }
 
         try:
             response = self._call(contents=contents, config=config)
@@ -183,9 +188,9 @@ class GeminiProvider(BaseAIProvider):
                 contents=contents,
                 config=config,
             )
-        except (TypeError, ValueError) as exc:
+        except (AttributeError, TypeError, ValueError) as exc:
             # Schemas com construções não suportadas pelo SDK: repete pedindo apenas JSON.
-            logger.warning("Gemini rejeitou o response_schema (%s); usando JSON simples.", exc)
+            logger.warning("Gemini rejeitou o schema (%s); usando JSON simples.", exc)
             return self.client.models.generate_content(
                 model=self.model_name,
                 contents=contents,

@@ -157,6 +157,10 @@ LOGGING = {
         "handlers": ["console"],
         "level": os.getenv("DJANGO_LOG_LEVEL", "INFO"),
     },
+    "loggers": {
+        # Em INFO o httpx registra a URL completa, que inclui o token do Telegram.
+        "httpx": {"level": "WARNING"},
+    },
 }
 
 # Executa as tarefas da Inbox de forma síncrona (útil em testes e depuração).
