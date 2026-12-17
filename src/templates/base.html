@@ -101,10 +101,18 @@
                   <ul class="dropdown-menu app-dropdown-menu">
                     <li>
                       <a
-                        class="dropdown-item app-dropdown-item{% if ns == 'entries' and not 'inbox' in nav and not 'category_' in nav and not 'cost_center_' in nav %} active{% endif %}"
+                        class="dropdown-item app-dropdown-item{% if ns == 'entries' and not 'inbox' in nav and not 'category_' in nav and not 'cost_center_' in nav and not 'account_' in nav %} active{% endif %}"
                         href="{% url 'entries:list' %}"
                       >
                         <i class="bi bi-arrow-left-right me-2" aria-hidden="true"></i>Lançamentos
+                      </a>
+                    </li>
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'entries' and 'account_' in nav %} active{% endif %}"
+                        href="{% url 'entries:account_list' %}"
+                      >
+                        <i class="bi bi-wallet2 me-2" aria-hidden="true"></i>Contas
                       </a>
                     </li>
                     <li>

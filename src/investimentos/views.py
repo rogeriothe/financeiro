@@ -15,6 +15,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from core.models import Account
 from core.web import build_querystring, pagination_links, parse_int, safe_return_to
 
 from .forms import InvestmentMovementForm, InvestmentTypeForm
@@ -98,7 +99,7 @@ def _index_context(request: HttpRequest) -> dict[str, Any]:
     search_query = request.GET.get("q", "").strip()
 
     scoped = [item for item in summaries if type_id in (None, item.pk)]
-    movements = InvestmentMovement.objects.select_related("investment_type")
+    movements = InvestmentMovement.objects.select_related("investment_type", "account")
     if type_id is not None:
         movements = movements.filter(investment_type_id=type_id)
     evolution = _evolution(movements, today)
@@ -113,6 +114,7 @@ def _index_context(request: HttpRequest) -> dict[str, Any]:
         ]
         movements = movements.filter(
             Q(investment_type__name__icontains=search_query)
+            | Q(account__name__icontains=search_query)
             | Q(notes__icontains=search_query)
             | Q(kind__in=matching_kinds)
         )
@@ -140,6 +142,7 @@ def _index_context(request: HttpRequest) -> dict[str, Any]:
         "today_iso": today.isoformat(),
         "current_url": f"{index_url}?{current_query}" if current_query else index_url,
         "summaries": summaries,
+        "accounts": list(Account.objects.all()),  # a padrão vem primeiro
         "selected_type": "" if type_id is None else str(type_id),
         "selected_kind": kind,
         "search_query": search_query,
@@ -177,6 +180,7 @@ def _index_context(request: HttpRequest) -> dict[str, Any]:
             item.pk: {
                 "id": item.pk,
                 "investment_type_id": item.investment_type_id,
+                "account_id": item.account_id,
                 "kind": item.kind,
                 "date": item.date,
                 "amount": float(item.amount),

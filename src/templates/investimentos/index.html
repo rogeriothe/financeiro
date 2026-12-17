@@ -283,6 +283,7 @@
             <th style="width: 115px;">Data</th>
             <th>Investimento</th>
             <th style="width: 145px;">Operação</th>
+            <th>Conta</th>
             <th>Observação</th>
             <th class="text-end" style="width: 145px;">Valor</th>
             <th class="text-end" style="width: 100px;"></th>
@@ -313,6 +314,7 @@
                     </span>
                   {% endif %}
                 </td>
+                <td class="small">{% if mov.account %}{{ mov.account }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
                 <td class="text-muted small">{% firstof mov.notes "—" %}</td>
                 <td class="text-end tabular-nums fw-semibold {% if mov.kind == "resgate" %}text-warning-emphasis{% else %}{% if mov.kind == "rendimento" %}{% if mov.amount >= 0 %}text-success{% else %}text-danger{% endif %}{% else %}text-primary{% endif %}{% endif %}">
                   {% if mov.kind == "resgate" %}
@@ -352,7 +354,7 @@
             {% endfor %}
           {% else %}
             <tr>
-              <td colspan="6" class="text-center text-muted py-4">
+              <td colspan="7" class="text-center text-muted py-4">
                 Nenhuma movimentação encontrada para os filtros selecionados.
               </td>
             </tr>
@@ -470,6 +472,15 @@
               </div>
             </div>
 
+            <div class="mb-3" id="mov_account_group">
+              <label class="form-label" for="mov_account" id="mov_account_label">Conta de origem</label>
+              <select name="account" id="mov_account" class="form-select" required>
+                {% for account in accounts %}
+                  <option value="{{ account.pk }}"{% if account.is_default %} selected{% endif %}>{{ account }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
             <div class="row g-2 mb-3">
               <div class="col-6">
                 <label class="form-label" for="mov_date">Data</label>
@@ -534,6 +545,13 @@
       const helpEl = document.getElementById("mov_amount_help");
       if (!amountInput || !helpEl) return;
 
+      // Rendimento fica dentro do investimento: não passa por conta.
+      const usesAccount = selected !== "rendimento";
+      document.getElementById("mov_account_group").hidden = !usesAccount;
+      document.getElementById("mov_account").disabled = !usesAccount;
+      document.getElementById("mov_account_label").textContent =
+        selected === "resgate" ? "Conta de destino" : "Conta de origem";
+
       if (selected === "rendimento") {
         amountInput.removeAttribute("min");
         helpEl.textContent = "Informe o rendimento em reais (use valor negativo em caso de desvalorização/perda).";
@@ -549,6 +567,12 @@
     document.querySelectorAll('input[name="kind"]').forEach((radio) => {
       radio.addEventListener("change", syncMovementAmountHelp);
     });
+
+    function selectMovementAccount(accountId) {
+      const select = document.getElementById("mov_account");
+      const fallback = select.querySelector("option[selected]") || select.options[0];
+      select.value = accountId ? String(accountId) : fallback?.value || "";
+    }
 
     function openCreateTypeModal() {
       document.getElementById("investmentTypeForm").action = "/investimentos/tipos/create/";
@@ -580,6 +604,7 @@
         typeSelect.value = String(preselectedTypeId);
       }
       document.getElementById("mov_kind_aporte").checked = true;
+      selectMovementAccount(null);
       document.getElementById("mov_date").value = TODAY_ISO;
       document.getElementById("mov_amount").value = "";
       document.getElementById("mov_notes").value = "";
@@ -597,6 +622,7 @@
       document.getElementById("mov_investment_type_id").value = String(mov.investment_type_id);
       const radio = document.getElementById("mov_kind_" + mov.kind);
       if (radio) radio.checked = true;
+      selectMovementAccount(mov.account_id);
       document.getElementById("mov_date").value = mov.date;
       document.getElementById("mov_amount").value = Number(mov.amount).toFixed(2);
       document.getElementById("mov_notes").value = mov.notes || "";

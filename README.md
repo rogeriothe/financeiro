@@ -119,10 +119,10 @@ O `docker-compose.yml` também sobe o serviço `telegram-bot`, usando as variáv
 ## Estrutura principal
 
 - `src/financeiro_project/` — configurações globais do Django, formulários compartilhados e URLs do projeto.
-- `src/core/` — app com modelos compartilhados entre domínios (categorias) e a camada de IA (`core/ai.py`).
+- `src/core/` — app com modelos compartilhados entre domínios (categorias e contas) e a camada de IA (`core/ai.py`).
 - `src/entries/` — app responsável pelos lançamentos e pela Inbox (`services/inbox.py`, `services/inbox_ai.py`, `bot/inbox.py`, `views_inbox.py`).
 - `src/cartao/` — app responsável por cartões de crédito e gastos parcelados.
-- `src/investimentos/` — tipos de investimento e movimentações (aporte, resgate e rendimento).
+- `src/investimentos/` — tipos de investimento e movimentações (aporte, resgate e rendimento); aportes e resgates são vinculados a uma conta.
 - `src/tarefas/` — quadro de tarefas e sua API (`/api/tarefas/`, com sessão e CSRF).
 - `src/configuracoes/` — preferências de IA, Telegram e fila, e histórico das tarefas em segundo plano.
 - `src/templates/` — templates base, telas HTML e página de login.

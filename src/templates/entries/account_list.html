@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% load fmt %}
+
+{% block title %}Contas · Maneki-Neko{% endblock %}
+
+{% block content %}
+{% url 'entries:account_list' as list_url %}
+<div id="account-page" class="mb-5" data-start-visible="{{ form_visible|yesno:'true,false' }}">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Contas</h1>
+      <div class="small text-muted">
+        Saldo = saldo inicial − aportes + resgates. Lançamentos não entram no cálculo.
+      </div>
+    </div>
+    <a class="btn btn-primary" href="{{ list_url }}?novo=1">
+      <i class="bi bi-plus-lg me-1"></i>Nova conta
+    </a>
+  </div>
+
+  <div class="inv-surface overflow-hidden">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 entries-table-balanced" id="accounts-table">
+        <thead>
+          <tr>
+            <th>Conta</th>
+            <th>Banco</th>
+            <th class="text-end">Saldo inicial</th>
+            <th class="text-end">Aportes</th>
+            <th class="text-end">Resgates</th>
+            <th class="text-end">Saldo</th>
+            <th class="text-end">Ações</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for account in accounts %}
+            <tr>
+              <td class="fw-semibold text-dark">
+                {{ account.name }}
+                {% if account.is_default %}<span class="badge text-bg-light border ms-1">Padrão</span>{% endif %}
+              </td>
+              <td class="text-body-secondary">{% firstof account.bank "—" %}</td>
+              <td class="text-end tabular-nums text-nowrap text-body-secondary">R$ {{ account.initial_balance|brl }}</td>
+              <td class="text-end tabular-nums text-nowrap text-body-secondary">R$ {{ account.total_aportado|brl }}</td>
+              <td class="text-end tabular-nums text-nowrap text-body-secondary">R$ {{ account.total_resgatado|brl }}</td>
+              <td class="text-end tabular-nums text-nowrap fw-semibold{% if account.balance < 0 %} text-danger{% endif %}">R$ {{ account.balance|brl }}</td>
+              <td class="text-end">
+                <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                  <a
+                    href="{% url 'entries:account_edit' account.pk %}"
+                    class="btn btn-outline-secondary btn-sm entry-action-btn"
+                    title="Editar"
+                    aria-label="Editar {{ account.name }}"
+                  >
+                    <i class="bi bi-pencil-square"></i>
+                  </a>
+                  {% if account.is_default or account.movements_count %}
+                    <span class="d-inline-block" title="{% if account.is_default %}Conta padrão{% else %}Em uso{% endif %}: não pode ser excluída">
+                      <button type="button" class="btn btn-outline-danger btn-sm entry-action-btn" aria-label="Excluir {{ account.name }}: não pode ser excluída" disabled>
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </span>
+                  {% else %}
+                    <form method="post" action="{% url 'entries:account_delete' account.pk %}" class="d-inline">{% csrf_token %}
+                      <button
+                        type="submit"
+                        class="btn btn-outline-danger btn-sm entry-action-btn"
+                        title="Excluir"
+                        aria-label="Excluir {{ account.name }}"
+                        onclick="return confirm('Deseja remover esta conta?');"
+                      >
+                        <i class="bi bi-trash"></i>
+                      </button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="7" class="text-center py-5 text-muted">
+                <i class="bi bi-wallet2 fs-4 d-block mb-1"></i>
+                Nenhuma conta ainda.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="offcanvas offcanvas-end entry-offcanvas" tabindex="-1" id="accountOffcanvas" aria-labelledby="accountOffcanvasLabel">
+  <div class="offcanvas-header border-bottom">
+    <h5 class="offcanvas-title fw-semibold mb-0" id="accountOffcanvasLabel">
+      {% if editing %}Editar conta{% else %}Nova conta{% endif %}
+    </h5>
+    <a href="{{ list_url }}" class="btn-close" aria-label="Fechar"></a>
+  </div>
+  <div class="offcanvas-body">
+    <form method="post" action="{{ form_action }}" id="account-form" novalidate>{% csrf_token %}
+      <div class="mb-3">
+        <label class="form-label" for="id_name">Nome</label>
+        <input type="text" name="name" id="id_name" class="form-control" maxlength="120" placeholder="Ex.: Conta corrente" value="{{ form_values.name }}" required />
+        {% for err in form_errors.name %}
+          <div class="text-danger small mt-1">{{ err }}</div>
+        {% endfor %}
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="id_bank">Banco (opcional)</label>
+        <input type="text" name="bank" id="id_bank" class="form-control" maxlength="120" placeholder="Ex.: Banco do Brasil" value="{{ form_values.bank }}" />
+        {% for err in form_errors.bank %}
+          <div class="text-danger small mt-1">{{ err }}</div>
+        {% endfor %}
+      </div>
+      <div class="mb-4">
+        <label class="form-label" for="id_initial_balance">Saldo inicial (R$)</label>
+        <input type="number" name="initial_balance" id="id_initial_balance" class="form-control" step="0.01" value="{{ form_values.initial_balance }}" required />
+        {% for err in form_errors.initial_balance %}
+          <div class="text-danger small mt-1">{{ err }}</div>
+        {% endfor %}
+      </div>
+      <div class="d-flex align-items-center gap-2 pt-3 border-top">
+        <button type="submit" class="btn btn-primary flex-grow-1">
+          <i class="bi bi-check2 me-1"></i>{% if editing %}Atualizar{% else %}Salvar{% endif %}
+        </button>
+        <a href="{{ list_url }}" class="btn btn-outline-secondary">Cancelar</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const panel = document.getElementById("accountOffcanvas");
+    if (typeof bootstrap === "undefined") return;
+    panel.addEventListener("shown.bs.offcanvas", function () {
+      document.getElementById("id_name").focus();
+    });
+    if (document.getElementById("account-page").dataset.startVisible === "true") {
+      bootstrap.Offcanvas.getOrCreateInstance(panel).show();
+    }
+  });
+</script>
+{% endblock %}

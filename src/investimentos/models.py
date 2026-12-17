@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q, Sum
+
+from core.models import Account
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -78,6 +81,15 @@ class InvestmentMovement(models.Model):
         related_name="movements",
         verbose_name="Investimento",
     )
+    account = models.ForeignKey(
+        Account,
+        on_delete=models.PROTECT,
+        related_name="investment_movements",
+        verbose_name="Conta",
+        null=True,
+        blank=True,
+        help_text="Origem do aporte ou destino do resgate; rendimentos não usam conta.",
+    )
     kind = models.CharField("Operação", max_length=12, choices=MovementKind.choices)
     date = models.DateField("Data")
     amount = models.DecimalField(
@@ -97,3 +109,10 @@ class InvestmentMovement(models.Model):
 
     def __str__(self) -> str:  # pragma: no cover - human readable
         return f"{self.get_kind_display()} · {self.investment_type}"
+
+    def clean(self) -> None:
+        super().clean()
+        if self.kind == MovementKind.RENDIMENTO:
+            self.account = None
+        elif self.kind and self.account_id is None:
+            raise ValidationError({"account": "Selecione uma conta válida."})

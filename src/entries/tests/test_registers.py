@@ -80,6 +80,7 @@ class RegisterViewTests(TestCase):
     def test_menu_marks_only_current_item(self) -> None:
         for name, label in (
             ("list", "Lançamentos"),
+            ("account_list", "Contas"),
             ("category_list", "Categorias"),
             ("cost_center_list", "Centros de custo"),
         ):

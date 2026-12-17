@@ -13,6 +13,6 @@ class InvestmentTypeAdmin(admin.ModelAdmin):
 
 @admin.register(InvestmentMovement)
 class InvestmentMovementAdmin(admin.ModelAdmin):
-    list_display = ("date", "investment_type", "kind", "amount")
-    list_filter = ("kind", "investment_type")
+    list_display = ("date", "investment_type", "kind", "account", "amount")
+    list_filter = ("kind", "investment_type", "account")
     date_hierarchy = "date"

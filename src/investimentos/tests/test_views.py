@@ -7,6 +7,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from core.models import Account
 from investimentos.models import InvestmentMovement, InvestmentType
 
 
@@ -14,10 +15,11 @@ class InvestmentViewTests(TestCase):
     def setUp(self) -> None:
         self.client.force_login(get_user_model().objects.create_user("u"))
         self.tipo = InvestmentType.objects.create(name="CDB")
+        self.account = Account.objects.get(is_default=True)
         self.url = reverse("investimentos:index")
 
-    def _post(self, kind: str, amount: str) -> None:
-        self.client.post(
+    def _post(self, kind: str, amount: str, **extra: object):
+        return self.client.post(
             reverse("investimentos:mov_create"),
             {
                 "investment_type_id": self.tipo.pk,
@@ -25,7 +27,10 @@ class InvestmentViewTests(TestCase):
                 "date": "2026-01-10",
                 "amount": amount,
                 "notes": "",
+                "account": self.account.pk,
+                **extra,
             },
+            follow=True,
         )
 
     def test_requires_login(self) -> None:
@@ -70,10 +75,12 @@ class InvestmentViewTests(TestCase):
         self._post("aporte", "10")
         movement = InvestmentMovement.objects.get()
         other = InvestmentType.objects.create(name="Tesouro")
+        account = Account.objects.create(name="Corrente", bank="Inter")
         self.client.post(
             reverse("investimentos:mov_edit", args=[movement.pk]),
             {
                 "investment_type_id": other.pk,
+                "account": account.pk,
                 "kind": "aporte",
                 "date": "2026-02-01",
                 "amount": "20",
@@ -81,4 +88,29 @@ class InvestmentViewTests(TestCase):
         )
         movement.refresh_from_db()
         self.assertEqual(movement.investment_type, other)
+        self.assertEqual(movement.account, account)
         self.assertEqual(movement.amount, Decimal("20.00"))
+
+    def test_account_is_required_for_aporte_and_resgate(self) -> None:
+        for kind in ("aporte", "resgate"):
+            for account in ("", "999999"):
+                with self.subTest(kind, account=account):
+                    response = self._post(kind, "10", account=account)
+                    self.assertContains(response, "Selecione uma conta válida.")
+        self.assertFalse(InvestmentMovement.objects.exists())
+
+    def test_rendimento_never_keeps_account(self) -> None:
+        self._post("rendimento", "10")
+        self._post("rendimento", "10", account="")
+        accounts = InvestmentMovement.objects.values_list("account", flat=True)
+        self.assertEqual(list(accounts), [None, None])
+
+    def test_account_is_shown_and_preselected(self) -> None:
+        self._post("aporte", "10")
+        response = self.client.get(self.url)
+        self.assertContains(response, '<td class="small">Carteira</td>', html=True)
+        self.assertContains(
+            response,
+            f'<option value="{self.account.pk}" selected>Carteira</option>',
+            html=True,
+        )

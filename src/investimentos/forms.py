@@ -39,8 +39,9 @@ class InvestmentMovementForm(forms.ModelForm):
 
     class Meta:
         model = InvestmentMovement
-        fields = ["kind", "date", "amount", "notes"]
+        fields = ["account", "kind", "date", "amount", "notes"]
         error_messages = {
+            "account": {"invalid_choice": "Selecione uma conta válida."},
             "kind": {
                 "required": "Selecione uma operação válida.",
                 "invalid_choice": "Selecione uma operação válida.",

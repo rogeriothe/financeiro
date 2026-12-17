@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.urls import path
 
-from . import views, views_inbox, views_registers
+from . import views, views_accounts, views_inbox, views_registers
 
 app_name = "entries"
 
@@ -74,5 +74,13 @@ urlpatterns = [
         views_registers.register_delete,
         {"register": views_registers.COST_CENTER},
         name="cost_center_delete",
+    ),
+    path("contas/", views_accounts.account_list, name="account_list"),
+    path("contas/create/", views_accounts.account_create, name="account_create"),
+    path("contas/<int:pk>/edit/", views_accounts.account_edit, name="account_edit"),
+    path(
+        "contas/<int:pk>/delete/",
+        views_accounts.account_delete,
+        name="account_delete",
     ),
 ]
