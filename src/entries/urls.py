@@ -21,6 +21,7 @@ urlpatterns = [
     ),
     path("<int:pk>/delete/", views.entry_delete, name="delete"),
     path("inbox/", views_inbox.inbox_list, name="inbox_list"),
+    path("inbox/merge/", views_inbox.inbox_merge, name="inbox_merge"),
     path("inbox/<int:pk>/", views_inbox.inbox_detail, name="inbox_detail"),
     path("inbox/<int:pk>/import/", views_inbox.inbox_import, name="inbox_import"),
     path("inbox/<int:pk>/link/", views_inbox.inbox_link, name="inbox_link"),

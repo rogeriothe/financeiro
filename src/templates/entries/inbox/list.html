@@ -26,8 +26,30 @@
         </a>
       {% endfor %}
     </div>
-    <div class="small text-muted tabular-nums">
-      {{ items|length }} {% if items|length == 1 %}item exibido{% else %}itens exibidos{% endif %}
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      {% if has_mergeable %}
+        <form
+          id="inbox-merge-form"
+          method="post"
+          action="{% url 'entries:inbox_merge' %}"
+          class="d-inline-flex align-items-center gap-2"
+        >{% csrf_token %}
+          <span class="small text-muted tabular-nums" id="inbox-merge-count">
+            Selecione 2+ rascunhos para juntar
+          </span>
+          <button
+            type="submit"
+            id="inbox-merge-submit"
+            class="btn btn-sm btn-primary"
+            disabled
+          >
+            <i class="bi bi-intersect me-1"></i>Juntar e analisar com IA
+          </button>
+        </form>
+      {% endif %}
+      <div class="small text-muted tabular-nums">
+        {{ items|length }} {% if items|length == 1 %}item exibido{% else %}itens exibidos{% endif %}
+      </div>
     </div>
   </div>
 
@@ -37,6 +59,9 @@
       <table class="table table-hover align-middle mb-0 entries-table-balanced">
         <thead>
           <tr>
+            {% if has_mergeable %}
+              <th style="width: 2.25rem;" aria-label="Selecionar para juntar"></th>
+            {% endif %}
             <th>Recebido em</th>
             <th>Origem</th>
             <th>Anexo</th>
@@ -52,12 +77,28 @@
           {% if items and items|length > 0 %}
             {% for item in items %}
               <tr>
+                {% if has_mergeable %}
+                  <td>
+                    {% if item.is_pending %}
+                      <input
+                        type="checkbox"
+                        class="form-check-input js-inbox-merge-check"
+                        name="item_ids"
+                        value="{{ item.id }}"
+                        form="inbox-merge-form"
+                        aria-label="Selecionar rascunho #{{ item.id }}"
+                      />
+                    {% endif %}
+                  </td>
+                {% endif %}
                 <td class="text-nowrap tabular-nums text-body-secondary">
                   {{ item.received_at|date:"d/m/Y H:i" }}
                 </td>
                 <td class="text-body-secondary">{{ item.get_source_display }}</td>
                 <td class="text-nowrap text-body-secondary">
-                  {% if item.attachment %}
+                  {% if item.total_attachments_count > 1 %}
+                    <i class="bi bi-paperclip me-1"></i>{{ item.total_attachments_count }} arquivos
+                  {% elif item.attachment %}
                     <i class="bi bi-paperclip me-1"></i>{% if item.attachment_is_image %}Imagem{% else %}Arquivo{% endif %}
                   {% else %}
                     <span class="text-muted">Texto</span>
@@ -107,6 +148,10 @@
                     <span class="entry-status-tag text-primary">
                       <i class="bi bi-box-arrow-in-right"></i>Importado
                     </span>
+                  {% elif item.status == "merged" %}
+                    <span class="entry-status-tag text-muted">
+                      <i class="bi bi-intersect"></i>Mesclado{% if item.merged_into_id %} (#{{ item.merged_into_id }}){% endif %}
+                    </span>
                   {% elif item.status == "discarded" %}
                     <span class="entry-status-tag text-muted">
                       <i class="bi bi-x-circle"></i>Descartado
@@ -122,7 +167,7 @@
                     <a class="btn btn-sm btn-outline-primary" href="{% url 'entries:inbox_detail' item.id %}">
                       Revisar
                     </a>
-                    {% if not item.is_imported and item.status != "discarded" %}
+                    {% if not item.is_locked and item.status != "discarded" %}
                       <form method="post" action="{% url 'entries:inbox_discard' item.id %}" class="d-inline">{% csrf_token %}
                         <button
                           type="submit"
@@ -140,7 +185,7 @@
             {% endfor %}
           {% else %}
             <tr>
-              <td colspan="9" class="text-center py-5 text-muted">
+              <td colspan="{% if has_mergeable %}10{% else %}9{% endif %}" class="text-center py-5 text-muted">
                 <i class="bi bi-inbox fs-4 d-block mb-1"></i>
                 Nenhum item nesta visão da Inbox.
               </td>
@@ -151,4 +196,26 @@
     </div>
   </div>
 </div>
+{% if has_mergeable %}
+<script>
+  (() => {
+    const checkboxes = Array.from(document.querySelectorAll(".js-inbox-merge-check"));
+    const submitBtn = document.getElementById("inbox-merge-submit");
+    const countLabel = document.getElementById("inbox-merge-count");
+    if (!submitBtn || !countLabel) return;
+    const sync = () => {
+      const selected = checkboxes.filter((cb) => cb.checked).length;
+      submitBtn.disabled = selected < 2;
+      countLabel.textContent =
+        selected === 0
+          ? "Selecione 2+ rascunhos para juntar"
+          : selected === 1
+            ? "1 rascunho selecionado (escolha mais 1)"
+            : `${selected} rascunhos selecionados`;
+    };
+    checkboxes.forEach((cb) => cb.addEventListener("change", sync));
+    sync();
+  })();
+</script>
+{% endif %}
 {% endblock %}

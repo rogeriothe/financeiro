@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from django.core.validators import FileExtensionValidator
 from django.db import models
@@ -135,8 +137,28 @@ class Entry(models.Model):
         self.save(update_fields=["received_value", "payment_date", "updated_at"])
 
 
-def inbox_attachment_path(instance: InboxItem, filename: str) -> str:
+def inbox_attachment_path(
+    instance: InboxItem | InboxAttachment, filename: str
+) -> str:
     return f"inbox/{timezone.now():%Y/%m}/{filename}"
+
+
+@dataclass(frozen=True)
+class InboxAttachmentSlot:
+    """Visão unificada dos anexos de um InboxItem (principal ou adicional)."""
+
+    key: str
+    file: Any
+    filename: str
+    mime_type: str
+    is_image: bool
+    role: str
+    role_label: str
+    extra_attachment: InboxAttachment | None = None
+
+    @property
+    def url(self) -> str:
+        return self.file.url if self.file else ""
 
 
 class InboxItem(models.Model):
@@ -154,6 +176,12 @@ class InboxItem(models.Model):
         PENDING = "pending", "Pendente"
         IMPORTED = "imported", "Importado"
         DISCARDED = "discarded", "Descartado"
+        MERGED = "merged", "Mesclado"
+
+    class AttachmentRole(models.TextChoices):
+        UNKNOWN = "", "Não classificado"
+        FATURA = "fatura", "Fatura / Boleto"
+        COMPROVANTE = "comprovante", "Comprovante"
 
     class AIStatus(models.TextChoices):
         NOT_PROCESSED = "not_processed", "Não processado"
@@ -203,6 +231,13 @@ class InboxItem(models.Model):
     )
     original_filename = models.CharField("Arquivo original", max_length=255, blank=True)
     mime_type = models.CharField("Tipo do arquivo", max_length=100, blank=True)
+    attachment_role = models.CharField(
+        "Papel do anexo",
+        max_length=20,
+        choices=AttachmentRole.choices,
+        default=AttachmentRole.UNKNOWN,
+        blank=True,
+    )
     original_text = models.TextField("Texto recebido", blank=True)
 
     description = models.CharField("Descrição", max_length=255, blank=True)
@@ -266,6 +301,14 @@ class InboxItem(models.Model):
         null=True,
         blank=True,
     )
+    merged_into = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        related_name="merged_sources",
+        verbose_name="Mesclado em",
+        null=True,
+        blank=True,
+    )
 
     received_at = models.DateTimeField("Recebido em", default=timezone.now)
     imported_at = models.DateTimeField("Importado em", null=True, blank=True)
@@ -310,6 +353,14 @@ class InboxItem(models.Model):
         return self.status == self.Status.IMPORTED or self.imported_entry_id is not None
 
     @property
+    def is_merged(self) -> bool:
+        return self.status == self.Status.MERGED or self.merged_into_id is not None
+
+    @property
+    def is_locked(self) -> bool:
+        return self.is_imported or self.is_merged
+
+    @property
     def is_manually_edited(self) -> bool:
         return self.manually_edited_at is not None
 
@@ -319,6 +370,50 @@ class InboxItem(models.Model):
             return self.mime_type.startswith("image/")
         return bool(self.attachment) and not self.attachment.name.lower().endswith(".pdf")
 
+    def get_attachments(self) -> list[InboxAttachmentSlot]:
+        """Devolve todos os anexos (principal + adicionais) em ordem determinística."""
+        slots: list[InboxAttachmentSlot] = []
+        if self.attachment:
+            filename = (
+                self.original_filename or self.attachment.name.rsplit("/", 1)[-1]
+            )
+            slots.append(
+                InboxAttachmentSlot(
+                    key="primary",
+                    file=self.attachment,
+                    filename=filename,
+                    mime_type=self.mime_type,
+                    is_image=self.attachment_is_image,
+                    role=self.attachment_role,
+                    role_label=self.get_attachment_role_display(),
+                )
+            )
+        if self.pk:
+            for extra in self.extra_attachments.all():
+                if not extra.file:
+                    continue
+                filename = extra.original_filename or extra.file.name.rsplit("/", 1)[-1]
+                slots.append(
+                    InboxAttachmentSlot(
+                        key=f"extra:{extra.pk}",
+                        file=extra.file,
+                        filename=filename,
+                        mime_type=extra.mime_type,
+                        is_image=extra.is_image,
+                        role=extra.role,
+                        role_label=extra.get_role_display(),
+                        extra_attachment=extra,
+                    )
+                )
+        return slots
+
+    @property
+    def total_attachments_count(self) -> int:
+        count = 1 if self.attachment else 0
+        if self.pk:
+            count += len(self.extra_attachments.all())
+        return count
+
     @property
     def signed_amount(self) -> Decimal | None:
         """Valor com o sinal usado pelo Entry (negativo para despesas)."""
@@ -326,3 +421,52 @@ class InboxItem(models.Model):
             return None
         amount = abs(self.amount)
         return -amount if self.transaction_type != self.TransactionType.INCOME else amount
+
+
+class InboxAttachment(models.Model):
+    """Anexos adicionais incorporados a um InboxItem (ex.: ao juntar rascunhos)."""
+
+    inbox_item = models.ForeignKey(
+        InboxItem,
+        on_delete=models.CASCADE,
+        related_name="extra_attachments",
+        verbose_name="Item da Inbox",
+    )
+    file = models.FileField(
+        "Arquivo",
+        upload_to=inbox_attachment_path,
+        validators=[FileExtensionValidator(["pdf", "png", "jpg", "jpeg", "webp"])],
+    )
+    original_filename = models.CharField("Arquivo original", max_length=255, blank=True)
+    mime_type = models.CharField("Tipo do arquivo", max_length=100, blank=True)
+    role = models.CharField(
+        "Papel do anexo",
+        max_length=20,
+        choices=InboxItem.AttachmentRole.choices,
+        default=InboxItem.AttachmentRole.UNKNOWN,
+        blank=True,
+    )
+    source_inbox_item = models.ForeignKey(
+        InboxItem,
+        on_delete=models.SET_NULL,
+        related_name="merged_attachments",
+        verbose_name="Item de origem",
+        null=True,
+        blank=True,
+    )
+    created_at = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+        verbose_name = "anexo da inbox"
+        verbose_name_plural = "anexos da inbox"
+
+    def __str__(self) -> str:  # pragma: no cover - human readable
+        name = self.original_filename or (self.file.name if self.file else "anexo")
+        return f"Anexo #{self.pk} ({name})"
+
+    @property
+    def is_image(self) -> bool:
+        if self.mime_type:
+            return self.mime_type.startswith("image/")
+        return bool(self.file) and not self.file.name.lower().endswith(".pdf")

@@ -21,7 +21,7 @@
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'entries:inbox_list' %}">
         <i class="bi bi-arrow-left me-1"></i>Voltar
       </a>
-      {% if not item.is_imported %}
+      {% if not item.is_locked %}
         <form method="post" action="{% url 'entries:inbox_reprocess' item.id %}" class="d-inline">{% csrf_token %}
           <button type="submit" class="btn btn-sm btn-outline-primary">
             <i class="bi bi-arrow-clockwise me-1"></i>Reprocessar IA
@@ -52,7 +52,24 @@
     </div>
   {% endif %}
 
-  {% if item.ai_status == "error" %}
+  {% if item.is_merged %}
+    <div class="alert alert-info app-flash d-flex align-items-center gap-2">
+      <i class="bi bi-intersect flex-shrink-0"></i>
+      <div>
+        Este rascunho foi mesclado
+        {% if item.merged_into %}
+          no item
+          <a href="{% url 'entries:inbox_detail' item.merged_into.id %}" class="fw-semibold">
+            #{{ item.merged_into.id }}{% if item.merged_into.description %} — {{ item.merged_into.description }}{% endif %}
+          </a>.
+        {% else %}
+          em outro rascunho.
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  {% if item.ai_status == "error" and not item.is_merged %}
     <div class="alert alert-warning app-flash d-flex align-items-center gap-2">
       <i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>
       <div>
@@ -78,37 +95,139 @@
   {% endif %}
 
   <div class="row g-4 align-items-start">
-    <!-- Coluna esquerda: comprovante + sugestões -->
+    <!-- Coluna esquerda: anexos + juntar + sugestões -->
     <div class="col-lg-5">
       <div class="inv-surface mb-3 overflow-hidden">
         <div class="px-3 py-3 border-bottom d-flex align-items-center justify-content-between">
-          <h2 class="h6 fw-bold mb-0">Comprovante original</h2>
+          <h2 class="h6 fw-bold mb-0">
+            {% if attachments|length > 1 %}
+              Anexos ({{ attachments|length }})
+            {% else %}
+              Comprovante original
+            {% endif %}
+          </h2>
           <span class="small text-muted">{{ item.get_source_display }}</span>
         </div>
         <div class="p-3">
-          {% if item.attachment %}
-            {% if item.attachment_is_image %}
-              <a href="{{ item.attachment.url }}" target="_blank" rel="noopener">
-                <img src="{{ item.attachment.url }}" alt="Comprovante" class="img-fluid rounded border mb-2" />
-              </a>
-            {% else %}
-              <embed src="{{ item.attachment.url }}" type="application/pdf" class="w-100 border rounded mb-2" style="height: 32rem;" />
-            {% endif %}
-            <div class="d-flex align-items-center gap-2 small">
-              <i class="bi bi-paperclip text-primary"></i>
-              <a class="fw-medium" href="{{ item.attachment.url }}" target="_blank" rel="noopener">{% firstof item.original_filename "Abrir arquivo" %}</a>
-              <span class="text-muted">· {% firstof item.mime_type "arquivo" %}</span>
+          {% if attachments|length > 1 %}
+            <ul class="nav nav-pills nav-fill gap-1 mb-3 small" role="tablist">
+              {% for att in attachments %}
+                <li class="nav-item" role="presentation">
+                  <button
+                    class="nav-link py-1 px-2{% if forloop.first %} active{% endif %}"
+                    data-bs-toggle="pill"
+                    data-bs-target="#att-pane-{{ forloop.counter }}"
+                    type="button"
+                    role="tab"
+                  >
+                    <i class="bi bi-paperclip me-1"></i>Anexo {{ forloop.counter }}
+                    {% if att.role %}
+                      <span class="badge text-bg-light text-dark ms-1">{{ att.role_label }}</span>
+                    {% endif %}
+                  </button>
+                </li>
+              {% endfor %}
+            </ul>
+            <div class="tab-content">
+              {% for att in attachments %}
+                <div
+                  class="tab-pane fade{% if forloop.first %} show active{% endif %}"
+                  id="att-pane-{{ forloop.counter }}"
+                  role="tabpanel"
+                >
+                  {% if att.is_image %}
+                    <a href="{{ att.url }}" target="_blank" rel="noopener">
+                      <img src="{{ att.url }}" alt="{{ att.filename }}" class="img-fluid rounded border mb-2" />
+                    </a>
+                  {% else %}
+                    <embed src="{{ att.url }}" type="application/pdf" class="w-100 border rounded mb-2" style="height: 28rem;" />
+                  {% endif %}
+                  <div class="d-flex flex-wrap align-items-center gap-2 small">
+                    <i class="bi bi-paperclip text-primary"></i>
+                    <a class="fw-medium" href="{{ att.url }}" target="_blank" rel="noopener">{{ att.filename }}</a>
+                    <span class="text-muted">· {% firstof att.mime_type "arquivo" %}</span>
+                    {% if att.role %}
+                      <span class="badge text-bg-secondary">{{ att.role_label }}</span>
+                    {% endif %}
+                  </div>
+                </div>
+              {% endfor %}
             </div>
+          {% elif attachments|length == 1 %}
+            {% with att=attachments.0 %}
+              {% if att.is_image %}
+                <a href="{{ att.url }}" target="_blank" rel="noopener">
+                  <img src="{{ att.url }}" alt="Comprovante" class="img-fluid rounded border mb-2" />
+                </a>
+              {% else %}
+                <embed src="{{ att.url }}" type="application/pdf" class="w-100 border rounded mb-2" style="height: 32rem;" />
+              {% endif %}
+              <div class="d-flex flex-wrap align-items-center gap-2 small">
+                <i class="bi bi-paperclip text-primary"></i>
+                <a class="fw-medium" href="{{ att.url }}" target="_blank" rel="noopener">{% firstof att.filename "Abrir arquivo" %}</a>
+                <span class="text-muted">· {% firstof att.mime_type "arquivo" %}</span>
+                {% if att.role %}
+                  <span class="badge text-bg-secondary">{{ att.role_label }}</span>
+                {% endif %}
+              </div>
+            {% endwith %}
           {% else %}
             <p class="small text-muted mb-0">Item sem arquivo anexado.</p>
           {% endif %}
           {% if item.original_text %}
             <hr class="my-3" />
             <div class="small text-muted mb-1">Texto recebido</div>
-            <div class="small text-dark">{{ item.original_text }}</div>
+            <div class="small text-dark" style="white-space: pre-line;">{{ item.original_text }}</div>
+          {% endif %}
+          {% if merged_sources %}
+            <hr class="my-3" />
+            <div class="small text-muted">
+              <i class="bi bi-intersect me-1"></i>Juntado a partir de:
+              {% for src in merged_sources %}
+                <a href="{% url 'entries:inbox_detail' src.id %}" class="text-decoration-none fw-medium">#{{ src.id }}</a>{% if not forloop.last %}, {% endif %}
+              {% endfor %}
+            </div>
           {% endif %}
         </div>
       </div>
+
+      {% if item.is_pending and merge_candidates %}
+        <div class="inv-surface mb-3 overflow-hidden">
+          <div class="px-3 py-3 border-bottom d-flex align-items-center justify-content-between">
+            <h2 class="h6 fw-bold mb-0">Juntar com outro rascunho</h2>
+            <span class="small text-muted">{{ merge_candidates|length }} pendente{% if merge_candidates|length != 1 %}s{% endif %}</span>
+          </div>
+          <div class="p-3">
+            <form method="post" action="{% url 'entries:inbox_merge' %}">{% csrf_token %}
+              <input type="hidden" name="primary_id" value="{{ item.id }}" />
+              <div class="mb-2">
+                <label class="form-label small fw-medium mb-1" for="merge_candidate_select">
+                  Escolha o rascunho complementar (ex.: boleto ou PDF)
+                </label>
+                <select
+                  id="merge_candidate_select"
+                  name="item_ids"
+                  class="form-select form-select-sm"
+                  required
+                >
+                  <option value="">Selecione um rascunho pendente…</option>
+                  {% for cand in merge_candidates %}
+                    <option value="{{ cand.id }}">
+                      #{{ cand.id }} · {{ cand.received_at|date:"d/m H:i" }} · {% firstof cand.description cand.original_filename cand.original_text|truncatechars:35 "Sem descrição" %}{% if cand.amount is not None %} (R$ {{ cand.amount|brl_plain }}){% endif %}
+                    </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="form-text mb-2">
+                Os anexos e textos dos dois rascunhos serão combinados aqui e reenviados para análise por IA.
+              </div>
+              <button type="submit" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-intersect me-1"></i>Juntar e analisar com IA
+              </button>
+            </form>
+          </div>
+        </div>
+      {% endif %}
 
       <div class="inv-surface overflow-hidden">
         <div class="px-3 py-3 border-bottom d-flex align-items-center justify-content-between">
@@ -179,7 +298,7 @@
                 </select>
               </div>
             </div>
-            {% if not item.is_imported %}
+            {% if not item.is_locked %}
               <button type="submit" class="btn btn-outline-primary btn-sm">
                 <i class="bi bi-check2 me-1"></i>Salvar sugestões
               </button>
@@ -210,6 +329,13 @@
         <div class="p-3 p-md-4">
           {% if item.is_imported %}
             <p class="text-muted mb-0">Este item já gerou um lançamento financeiro.</p>
+          {% elif item.is_merged %}
+            <p class="text-muted mb-0">
+              Este rascunho foi mesclado em outro item.
+              {% if item.merged_into %}
+                <a href="{% url 'entries:inbox_detail' item.merged_into.id %}" class="fw-semibold">Abrir item #{{ item.merged_into.id }}</a>.
+              {% endif %}
+            </p>
           {% else %}
             <ul class="nav nav-tabs mb-3" role="tablist">
               <li class="nav-item" role="presentation">
@@ -244,6 +370,9 @@
               >
                 {% if has_open_entries %}
                   <form method="post" action="{% url 'entries:inbox_link' item.id %}">{% csrf_token %}
+                    {% for err in link_form.non_field_errors %}
+                      <div class="alert alert-danger py-2 small">{{ err }}</div>
+                    {% endfor %}
                     <div class="mb-3">
                       <label class="form-label" for="link_entry">Lançamento em aberto</label>
                       <select name="entry" id="link_entry" class="form-select">
@@ -274,7 +403,33 @@
                         {% endfor %}
                       </div>
                     </div>
-                    <div class="form-text mb-3">O lançamento escolhido é liquidado e recebe automaticamente o comprovante da Inbox.</div>
+                    {% if attachments %}
+                      <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                          <label class="form-label small fw-medium mb-1" for="link_fatura_slot">Anexo da Inbox para Fatura</label>
+                          <select name="inbox_fatura_slot" id="link_fatura_slot" class="form-select form-select-sm">
+                            <option value="">Nenhum</option>
+                            {% for att in attachments %}
+                              <option value="{{ att.key }}" {% if selected_fatura_slot == att.key %}selected{% endif %}>
+                                Anexo {{ forloop.counter }} · {{ att.filename }}{% if att.role %} ({{ att.role_label }}){% endif %}
+                              </option>
+                            {% endfor %}
+                          </select>
+                        </div>
+                        <div class="col-md-6">
+                          <label class="form-label small fw-medium mb-1" for="link_comprovante_slot">Anexo da Inbox para Comprovante</label>
+                          <select name="inbox_comprovante_slot" id="link_comprovante_slot" class="form-select form-select-sm">
+                            <option value="">Nenhum</option>
+                            {% for att in attachments %}
+                              <option value="{{ att.key }}" {% if selected_comprovante_slot == att.key %}selected{% endif %}>
+                                Anexo {{ forloop.counter }} · {{ att.filename }}{% if att.role %} ({{ att.role_label }}){% endif %}
+                              </option>
+                            {% endfor %}
+                          </select>
+                        </div>
+                      </div>
+                    {% endif %}
+                    <div class="form-text mb-3">O lançamento escolhido é liquidado e recebe automaticamente os anexos selecionados da Inbox (sem sobrescrever arquivos já existentes).</div>
                     <button type="submit" class="btn btn-primary">
                       <i class="bi bi-link-45deg me-1"></i>Vincular e liquidar
                     </button>
@@ -292,9 +447,46 @@
                 role="tabpanel"
               >
                 <form method="post" action="{% url 'entries:inbox_import' item.id %}" enctype="multipart/form-data">{% csrf_token %}
+                  {% for err in form.non_field_errors %}
+                    <div class="alert alert-danger py-2 small">{{ err }}</div>
+                  {% endfor %}
                   {% include "entries/partials/entry_form_fields.html" %}
+                  {% if attachments %}
+                    <div class="p-3 bg-light rounded border mb-3">
+                      <div class="small fw-semibold mb-2">
+                        <i class="bi bi-paperclip me-1"></i>Anexos da Inbox para este lançamento
+                      </div>
+                      <div class="row g-2">
+                        <div class="col-md-6">
+                          <label class="form-label small mb-1" for="import_fatura_slot">Usar como Fatura</label>
+                          <select name="inbox_fatura_slot" id="import_fatura_slot" class="form-select form-select-sm">
+                            <option value="">Nenhum</option>
+                            {% for att in attachments %}
+                              <option value="{{ att.key }}" {% if selected_fatura_slot == att.key %}selected{% endif %}>
+                                Anexo {{ forloop.counter }} · {{ att.filename }}{% if att.role %} ({{ att.role_label }}){% endif %}
+                              </option>
+                            {% endfor %}
+                          </select>
+                        </div>
+                        <div class="col-md-6">
+                          <label class="form-label small mb-1" for="import_comprovante_slot">Usar como Comprovante</label>
+                          <select name="inbox_comprovante_slot" id="import_comprovante_slot" class="form-select form-select-sm">
+                            <option value="">Nenhum</option>
+                            {% for att in attachments %}
+                              <option value="{{ att.key }}" {% if selected_comprovante_slot == att.key %}selected{% endif %}>
+                                Anexo {{ forloop.counter }} · {{ att.filename }}{% if att.role %} ({{ att.role_label }}){% endif %}
+                              </option>
+                            {% endfor %}
+                          </select>
+                        </div>
+                      </div>
+                      <div class="form-text mt-1 mb-0">
+                        Sugestão automática da IA. Se você enviar um arquivo manualmente acima, ele substitui o anexo da Inbox.
+                      </div>
+                    </div>
+                  {% endif %}
                   <div class="pt-2 border-top mt-3 d-flex align-items-center justify-content-between gap-2">
-                    <small class="text-muted">O comprovante da Inbox é anexado automaticamente.</small>
+                    <small class="text-muted">Os anexos selecionados da Inbox são copiados automaticamente.</small>
                     <button type="submit" class="btn btn-primary">
                       <i class="bi bi-check2 me-1"></i>Importar lançamento
                     </button>

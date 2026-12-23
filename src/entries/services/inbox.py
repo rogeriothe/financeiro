@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -20,7 +20,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from entries.forms import EntryForm, InboxLinkEntryForm
-from entries.models import Entry, InboxItem
+from entries.models import Entry, InboxAttachment, InboxAttachmentSlot, InboxItem
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +55,14 @@ class InboxError(Exception):
 
 class InboxAlreadyImportedError(InboxError):
     """O item já gerou um lançamento."""
+
+
+class InboxAlreadyMergedError(InboxError):
+    """O item já foi mesclado em outro rascunho."""
+
+
+class InboxMergeError(InboxError):
+    """Não foi possível juntar os rascunhos selecionados."""
 
 
 class InboxEntryAlreadyLinkedError(InboxError):
@@ -208,6 +216,10 @@ def discard_inbox_item(item: InboxItem) -> InboxItem:
         raise InboxAlreadyImportedError(
             "Item já importado não pode ser descartado."
         )
+    if item.is_merged:
+        raise InboxAlreadyMergedError(
+            "Item já mesclado em outro rascunho não pode ser descartado."
+        )
     item.status = InboxItem.Status.DISCARDED
     item.save(update_fields=["status", "updated_at"])
     logger.info("Inbox: item %s descartado.", item.pk)
@@ -215,11 +227,173 @@ def discard_inbox_item(item: InboxItem) -> InboxItem:
 
 
 def restore_inbox_item(item: InboxItem) -> InboxItem:
-    if item.is_imported:
+    if item.is_imported or item.is_merged:
         return item
     item.status = InboxItem.Status.PENDING
     item.save(update_fields=["status", "updated_at"])
     return item
+
+
+def _combine_texts(texts: Iterable[str]) -> str:
+    parts: list[str] = []
+    for raw in texts:
+        cleaned = (raw or "").strip()
+        if cleaned and cleaned not in parts:
+            parts.append(cleaned)
+    return "\n\n".join(parts)
+
+
+def merge_candidates_for_item(item: InboxItem) -> models.QuerySet[InboxItem]:
+    """Outros rascunhos pendentes que podem ser juntados com ``item``."""
+    return (
+        InboxItem.objects.filter(status=InboxItem.Status.PENDING)
+        .exclude(pk=item.pk)
+        .prefetch_related("extra_attachments")
+        .order_by("-received_at", "-pk")[:50]
+    )
+
+
+def merge_inbox_items(
+    item_ids: Sequence[int],
+    *,
+    primary_id: int | None = None,
+) -> InboxItem:
+    """Junta 2+ rascunhos pendentes em um único InboxItem para nova análise por IA."""
+    unique_ids: list[int] = list(dict.fromkeys(int(pk) for pk in item_ids))
+    if primary_id is not None:
+        primary_pk = int(primary_id)
+        if primary_pk not in unique_ids:
+            unique_ids.insert(0, primary_pk)
+    else:
+        primary_pk = None
+
+    if len(unique_ids) < 2:
+        raise InboxMergeError("Selecione pelo menos dois rascunhos para juntar.")
+
+    with transaction.atomic():
+        locked_items = list(
+            InboxItem.objects.select_for_update()
+            .filter(pk__in=unique_ids)
+            .order_by("pk")
+        )
+        by_id = {item.pk: item for item in locked_items}
+        if len(by_id) != len(unique_ids):
+            raise InboxMergeError("Um ou mais rascunhos selecionados não existem.")
+
+        for item in locked_items:
+            if not item.is_pending:
+                raise InboxMergeError(
+                    f"O item #{item.pk} não está pendente e não pode ser juntado."
+                )
+
+        ordered = sorted(locked_items, key=lambda item: (item.received_at, item.pk))
+        primary = by_id[primary_pk] if primary_pk is not None else ordered[0]
+        secondaries = [item for item in ordered if item.pk != primary.pk]
+
+        primary.attachment_role = InboxItem.AttachmentRole.UNKNOWN
+        primary.extra_attachments.update(role=InboxItem.AttachmentRole.UNKNOWN)
+
+        for secondary in secondaries:
+            for slot in secondary.get_attachments():
+                copied = _copy_slot(slot)
+                mime_type = slot.mime_type or guess_mime_type(slot.filename)
+                if not primary.attachment:
+                    primary.attachment.save(slot.filename, copied, save=False)
+                    primary.original_filename = slot.filename
+                    primary.mime_type = mime_type
+                    primary.attachment_role = InboxItem.AttachmentRole.UNKNOWN
+                else:
+                    extra = InboxAttachment(
+                        inbox_item=primary,
+                        original_filename=slot.filename,
+                        mime_type=mime_type,
+                        role=InboxItem.AttachmentRole.UNKNOWN,
+                        source_inbox_item=secondary,
+                    )
+                    extra.file.save(slot.filename, copied, save=False)
+                    extra.save()
+
+        primary.original_text = _combine_texts(
+            [primary.original_text, *(item.original_text for item in secondaries)]
+        )
+        primary.description = ""
+        primary.recipient_name = ""
+        primary.amount = None
+        primary.transaction_date = None
+        primary.transaction_type = ""
+        primary.payment_method = ""
+        primary.category = None
+        primary.cost_center = None
+        primary.manually_edited_at = None
+        primary.ai_status = InboxItem.AIStatus.PENDING
+        primary.ai_error = ""
+        primary.ai_confidence = None
+        primary.ai_raw_result = None
+        primary.ai_processed_at = None
+        primary.save()
+
+        for secondary in secondaries:
+            secondary.status = InboxItem.Status.MERGED
+            secondary.merged_into = primary
+            secondary.save(update_fields=["status", "merged_into", "updated_at"])
+
+    primary.refresh_from_db()
+    logger.info(
+        "Inbox: itens %s mesclados no item %s.",
+        [item.pk for item in secondaries],
+        primary.pk,
+    )
+    return primary
+
+
+def default_entry_attachment_slots(item: InboxItem) -> tuple[str, str]:
+    """Sugere os slots ``(fatura_key, comprovante_key)`` a partir dos papéis da IA."""
+    slots = item.get_attachments()
+    if not slots:
+        return "", ""
+
+    fatura_key = ""
+    comprovante_key = ""
+    for slot in slots:
+        if slot.role == InboxItem.AttachmentRole.FATURA and not fatura_key:
+            fatura_key = slot.key
+        elif slot.role == InboxItem.AttachmentRole.COMPROVANTE and not comprovante_key:
+            comprovante_key = slot.key
+
+    remaining = [
+        slot.key
+        for slot in slots
+        if slot.key not in {fatura_key, comprovante_key}
+    ]
+    if not comprovante_key and remaining:
+        comprovante_key = remaining.pop(0)
+    if not fatura_key and remaining:
+        fatura_key = remaining.pop(0)
+    return fatura_key, comprovante_key
+
+
+def _resolve_entry_slots(
+    item: InboxItem,
+    *,
+    fatura_slot: str | None,
+    comprovante_slot: str | None,
+) -> tuple[InboxAttachmentSlot | None, InboxAttachmentSlot | None]:
+    slots_by_key = {slot.key: slot for slot in item.get_attachments()}
+    if fatura_slot is None and comprovante_slot is None:
+        fatura_key, comprovante_key = default_entry_attachment_slots(item)
+    else:
+        fatura_key = (fatura_slot or "").strip()
+        comprovante_key = (comprovante_slot or "").strip()
+
+    if fatura_key and fatura_key == comprovante_key:
+        raise InboxError("Escolha arquivos diferentes para Fatura e Comprovante.")
+    if fatura_key and fatura_key not in slots_by_key:
+        raise InboxError("O anexo selecionado para Fatura não pertence a este item.")
+    if comprovante_key and comprovante_key not in slots_by_key:
+        raise InboxError(
+            "O anexo selecionado para Comprovante não pertence a este item."
+        )
+    return slots_by_key.get(fatura_key), slots_by_key.get(comprovante_key)
 
 
 def entry_initial_from_item(item: InboxItem) -> dict[str, Any]:
@@ -247,7 +421,13 @@ def entry_initial_from_item(item: InboxItem) -> dict[str, Any]:
     return initial
 
 
-def import_inbox_item(item: InboxItem, *, form: EntryForm) -> Entry:
+def import_inbox_item(
+    item: InboxItem,
+    *,
+    form: EntryForm,
+    fatura_slot: str | None = None,
+    comprovante_slot: str | None = None,
+) -> Entry:
     """Cria o Entry a partir do formulário revisado. Idempotente e transacional."""
     with transaction.atomic():
         locked = InboxItem.objects.select_for_update().get(pk=item.pk)
@@ -256,12 +436,28 @@ def import_inbox_item(item: InboxItem, *, form: EntryForm) -> Entry:
             raise InboxAlreadyImportedError(
                 "Este item da Inbox já gerou um lançamento."
             )
+        if locked.is_merged:
+            raise InboxAlreadyMergedError(
+                "Este item foi mesclado em outro rascunho e não pode ser importado."
+            )
         if not form.is_valid():
             raise InboxValidationError(form)
 
+        try:
+            fatura_obj, comprovante_obj = _resolve_entry_slots(
+                locked,
+                fatura_slot=fatura_slot,
+                comprovante_slot=comprovante_slot,
+            )
+        except InboxError as exc:
+            form.add_error(None, str(exc))
+            raise InboxValidationError(form) from exc
+
         entry = form.save(commit=False)
-        if not entry.comprovante and locked.attachment:
-            entry.comprovante = _copy_attachment(locked)
+        if not entry.fatura and fatura_obj is not None:
+            entry.fatura = _copy_slot(fatura_obj)
+        if not entry.comprovante and comprovante_obj is not None:
+            entry.comprovante = _copy_slot(comprovante_obj)
         entry.save()
         form.save_m2m()
 
@@ -277,18 +473,18 @@ def import_inbox_item(item: InboxItem, *, form: EntryForm) -> Entry:
     return entry
 
 
-def _copy_attachment(item: InboxItem) -> ContentFile:
-    """Copia o arquivo da Inbox para o comprovante do Entry.
+def _copy_slot(slot: InboxAttachmentSlot) -> ContentFile:
+    """Copia um anexo da Inbox para um arquivo independente no Entry ou InboxAttachment.
 
-    A cópia mantém os dois registros independentes: apagar o item da Inbox nunca
-    remove o comprovante do lançamento.
+    A cópia mantém os registros independentes: apagar um item da Inbox nunca
+    remove arquivos já copiados para o lançamento ou outro rascunho.
     """
-    item.attachment.open("rb")
+    slot.file.open("rb")
     try:
-        content = item.attachment.read()
+        content = slot.file.read()
     finally:
-        item.attachment.close()
-    filename = item.original_filename or item.attachment.name.rsplit("/", 1)[-1]
+        slot.file.close()
+    filename = slot.filename or slot.file.name.rsplit("/", 1)[-1]
     return ContentFile(content, name=filename)
 
 
@@ -409,7 +605,13 @@ def link_initial_from_item(item: InboxItem) -> dict[str, Any]:
     return initial
 
 
-def link_inbox_item_to_entry(item: InboxItem, *, form: InboxLinkEntryForm) -> Entry:
+def link_inbox_item_to_entry(
+    item: InboxItem,
+    *,
+    form: InboxLinkEntryForm,
+    fatura_slot: str | None = None,
+    comprovante_slot: str | None = None,
+) -> Entry:
     """Liquida um lançamento em aberto com os dados do item. Idempotente."""
     with transaction.atomic():
         locked = InboxItem.objects.select_for_update().get(pk=item.pk)
@@ -418,8 +620,22 @@ def link_inbox_item_to_entry(item: InboxItem, *, form: InboxLinkEntryForm) -> En
             raise InboxAlreadyImportedError(
                 "Este item da Inbox já gerou um lançamento."
             )
+        if locked.is_merged:
+            raise InboxAlreadyMergedError(
+                "Este item foi mesclado em outro rascunho e não pode ser vinculado."
+            )
         if not form.is_valid():
             raise InboxValidationError(form)
+
+        try:
+            fatura_obj, comprovante_obj = _resolve_entry_slots(
+                locked,
+                fatura_slot=fatura_slot,
+                comprovante_slot=comprovante_slot,
+            )
+        except InboxError as exc:
+            form.add_error(None, str(exc))
+            raise InboxValidationError(form) from exc
 
         entry = Entry.objects.select_for_update().get(
             pk=form.cleaned_data["entry"].pk
@@ -433,8 +649,11 @@ def link_inbox_item_to_entry(item: InboxItem, *, form: InboxLinkEntryForm) -> En
         entry.received_value = form.cleaned_data["received_value"] * multiplier
         entry.payment_date = form.cleaned_data["payment_date"]
         updated_fields = ["received_value", "payment_date", "updated_at"]
-        if not entry.comprovante and locked.attachment:
-            entry.comprovante = _copy_attachment(locked)
+        if not entry.fatura and fatura_obj is not None:
+            entry.fatura = _copy_slot(fatura_obj)
+            updated_fields.append("fatura")
+        if not entry.comprovante and comprovante_obj is not None:
+            entry.comprovante = _copy_slot(comprovante_obj)
             updated_fields.append("comprovante")
         entry.save(update_fields=updated_fields)
 
