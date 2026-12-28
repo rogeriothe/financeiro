@@ -87,7 +87,10 @@ class AnonimizacaoTests(TestCase):
     def test_nome_completo_antes_de_parte_cadastrada(self) -> None:
         DadoPessoal.objects.create(descricao="Sobrenome", valor="Souza")
 
-        self.assertEqual(termos_cadastrados()[0], NOME)
+        termos = termos_cadastrados()
+        self.assertEqual(set(termos[:2]), {NOME, "Joao da Silva Souza"})
+        self.assertEqual(termos[-1], "Souza")
+        self.assertEqual(termos, termos_cadastrados())
 
     def test_fatura_envia_pdf_anonimizado(self) -> None:
         provider = _Provider([])

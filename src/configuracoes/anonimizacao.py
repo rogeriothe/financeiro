@@ -47,7 +47,8 @@ def termos_cadastrados() -> list[str]:
         for forma in variantes(valor)
     }
     # Mais longos primeiro: o nome completo antes de um sobrenome cadastrado.
-    return sorted(termos, key=len, reverse=True)
+    # O desempate pelo texto deixa a ordem estável (o set não tem ordem).
+    return sorted(termos, key=lambda termo: (-len(termo), termo))
 
 
 def anonimizar_texto(texto: str, termos: list[str] | None = None) -> str:

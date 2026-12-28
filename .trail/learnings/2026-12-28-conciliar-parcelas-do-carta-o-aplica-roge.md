@@ -3,7 +3,7 @@ title: Conciliar parcelas do cartão aplica a descrição e concilia todas; a de
 author: Rogério
 date: 2026-12-28
 branch: master
-cost: { minutes: 24, tokens: 238602 }
+cost: { minutes: 26, tokens: 251576 }
 id: l-26fb5fd0
 scope: repo
 status: active
@@ -36,6 +36,7 @@ touches:
 - Na Inbox, a IA e o histórico tentam classificar primeiro; só o que sobra vira "-- definir depois --". O valor de fallback conta como não localizado: reprocessar a IA ainda pode classificar.
 - O histórico de sugestões ignora "-- definir depois --", otherwise ele viraria a sugestão mais comum.
 - Migração de ajuste em `cartao` 0006: preenche centro de custo nulo em lançamentos, gastos e itens pendentes da Inbox, e categoria nula nos itens pendentes da Inbox.
+- Os termos de dados pessoais são ordenados por tamanho decrescente e, no empate, pelo texto, because vêm de um set e a forma com e sem acento do mesmo nome tem o mesmo tamanho: sem desempate a ordem dependia do hash aleatório do Python.
 
 ## Tried and ruled out
 - Salvar sempre conciliar e checkbox de conciliado: ruled out, o usuário quer salvar sem tirar da fila e um botão explícito.
@@ -53,3 +54,7 @@ In the code: `read_purchase` em src/ativos/services/fiscal.py; `asset_import_xml
 - `bulk_create`/`update()` não passam pelo `save()`: quem usar precisa aplicar o fallback.
 
 In the code: src/core/defaults.py (`FALLBACK_LABEL`, `fallback_category`, `fallback_cost_center`); `Entry.save` e `Gasto.save`; `_apply_extraction` em src/entries/services/inbox_ai.py; `entry_initial_from_item` e `suggest_from_history` em src/entries/services/inbox.py.
+- O sintoma era o CI falhar de vez em quando no teste do nome completo e passar no push seguinte, sem mudança no código. Para reproduzir, rode o teste com valores diferentes de PYTHONHASHSEED.
+- O log do job no Actions só abre com `gh` autenticado; as annotations públicas só dizem "exit code 1".
+
+In the code: `termos_cadastrados` em src/configuracoes/anonimizacao.py; teste `test_nome_completo_antes_de_parte_cadastrada` em src/configuracoes/tests/test_dados_pessoais.py.
