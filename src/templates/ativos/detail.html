@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% load fmt %}
+
+{% block title %}{{ asset.name }} · Ativos · Maneki-Neko{% endblock %}
+
+{% block content %}
+  <nav aria-label="breadcrumb" class="mb-2">
+    <ol class="breadcrumb small mb-0">
+      <li class="breadcrumb-item"><a href="{% url 'ativos:index' %}">Ativos</a></li>
+      <li class="breadcrumb-item active" aria-current="page">{{ asset.name }}</li>
+    </ol>
+  </nav>
+
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-3 mb-4">
+    <div>
+      <h1 class="h3 mb-1 fw-semibold">{{ asset.name }}</h1>
+      <div class="d-flex flex-wrap align-items-center gap-2 text-muted">
+        <span>{{ asset.get_category_display }}</span>
+        {% include "ativos/partials/warranty_badge.html" %}
+      </div>
+    </div>
+    <div class="d-flex gap-2">
+      <button type="button" class="btn btn-outline-secondary btn-sm px-3" onclick="openAssetModal({{ asset.pk }})">
+        <i class="bi bi-pencil-square me-1"></i>Editar
+      </button>
+      <form method="post" action="{% url 'ativos:asset_delete' asset.pk %}">{% csrf_token %}
+        <button type="submit" class="btn btn-outline-danger btn-sm px-3" onclick="return confirm('Excluir este ativo e todos os seus documentos?');">
+          <i class="bi bi-trash me-1"></i>Excluir
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="row g-4 mb-5">
+    <div class="col-lg-5">
+      <div class="inv-surface p-4 mb-4">
+        <h2 class="h6 fw-semibold mb-3">Dados da compra</h2>
+        <dl class="row small mb-0">
+          <dt class="col-5 text-muted fw-normal">Data da compra</dt>
+          <dd class="col-7 tabular-nums">{{ asset.purchase_date|date:"d/m/Y" }}</dd>
+          <dt class="col-5 text-muted fw-normal">Valor pago</dt>
+          <dd class="col-7 tabular-nums">{% if asset.purchase_value is not None %}R$ {{ asset.purchase_value|brl }}{% else %}—{% endif %}</dd>
+          <dt class="col-5 text-muted fw-normal">Loja</dt>
+          <dd class="col-7">{{ asset.store|default:"—" }}</dd>
+          <dt class="col-5 text-muted fw-normal">Marca</dt>
+          <dd class="col-7">{{ asset.brand|default:"—" }}</dd>
+          <dt class="col-5 text-muted fw-normal">Modelo</dt>
+          <dd class="col-7">{{ asset.model|default:"—" }}</dd>
+          <dt class="col-5 text-muted fw-normal">Nº de série</dt>
+          <dd class="col-7 mb-0">{{ asset.serial_number|default:"—" }}</dd>
+        </dl>
+        {% if asset.notes %}
+          <hr />
+          <div class="small" style="white-space: pre-line;">{{ asset.notes }}</div>
+        {% endif %}
+      </div>
+
+      <div class="inv-surface p-4">
+        <h2 class="h6 fw-semibold mb-3">Garantia</h2>
+        <dl class="row small mb-0">
+          <dt class="col-5 text-muted fw-normal">De fábrica</dt>
+          <dd class="col-7 tabular-nums">
+            {% if asset.warranty_months %}
+              {{ asset.warranty_months }} {% if asset.warranty_months == 1 %}mês{% else %}meses{% endif %} · até {{ asset.warranty_end|date:"d/m/Y" }}
+            {% else %}—{% endif %}
+          </dd>
+          <dt class="col-5 text-muted fw-normal">Estendida</dt>
+          <dd class="col-7 tabular-nums">
+            {% if asset.extended_warranty_months %}
+              +{{ asset.extended_warranty_months }} {% if asset.extended_warranty_months == 1 %}mês{% else %}meses{% endif %} · até {{ asset.extended_warranty_end|date:"d/m/Y" }}
+            {% else %}—{% endif %}
+          </dd>
+          <dt class="col-5 text-muted fw-normal">Situação</dt>
+          <dd class="col-7 mb-0">
+            {% if asset.days_left is None %}Sem garantia
+            {% elif asset.days_left < 0 %}Vencida há {{ asset.days_left|absval }} dia{{ asset.days_left|absval|pluralize }}
+            {% else %}Restam {{ asset.days_left }} dia{{ asset.days_left|pluralize }}{% endif %}
+          </dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="col-lg-7">
+      <div class="inv-surface overflow-hidden">
+        <div class="d-flex align-items-center justify-content-between px-4 py-3 border-bottom">
+          <h2 class="h6 fw-semibold mb-0">Documentos</h2>
+          <button type="button" class="btn btn-primary btn-sm px-3" data-bs-toggle="modal" data-bs-target="#documentModal">
+            <i class="bi bi-upload me-1"></i>Anexar
+          </button>
+        </div>
+        <ul class="list-group list-group-flush">
+          {% for doc in documents %}
+            <li class="list-group-item d-flex align-items-center gap-3 px-4">
+              <i class="bi {% if doc.is_pdf %}bi-file-earmark-pdf text-danger{% else %}bi-file-earmark-image text-primary{% endif %} fs-4"></i>
+              <div class="flex-grow-1 min-w-0">
+                <a href="{{ doc.file.url }}" target="_blank" rel="noopener" class="fw-medium text-decoration-none text-break">{{ doc.display_name }}</a>
+                <div class="small text-muted">{{ doc.get_kind_display }} · enviado em {{ doc.created_at|date:"d/m/Y" }}</div>
+              </div>
+              <a href="{{ doc.file.url }}" download="{{ doc.original_filename }}" class="btn btn-outline-secondary btn-sm" title="Baixar" aria-label="Baixar {{ doc.display_name }}"><i class="bi bi-download"></i></a>
+              <form method="post" action="{% url 'ativos:document_delete' asset.pk doc.pk %}">{% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm" title="Excluir" aria-label="Excluir {{ doc.display_name }}" onclick="return confirm('Remover este documento?');"><i class="bi bi-trash"></i></button>
+              </form>
+            </li>
+          {% empty %}
+            <li class="list-group-item text-center text-muted py-5">
+              Nenhum documento anexado. Envie a nota fiscal, o termo de garantia ou o manual.
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="documentModal" tabindex="-1" aria-labelledby="documentModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-0 shadow">
+        <form method="post" action="{% url 'ativos:document_create' asset.pk %}" enctype="multipart/form-data">{% csrf_token %}
+          <div class="modal-header border-bottom">
+            <h5 class="modal-title fw-semibold" id="documentModalTitle">Anexar documentos</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-3">
+              <label class="form-label" for="doc_kind">Tipo</label>
+              <select name="kind" id="doc_kind" class="form-select">
+                {% for value, label in document_kind_choices %}
+                  <option value="{{ value }}"{% if value == "nota_fiscal" %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="mb-3">
+              <label class="form-label" for="doc_title">Título (opcional)</label>
+              <input type="text" name="title" id="doc_title" class="form-control" maxlength="150" placeholder="Ex.: NF 12345" />
+              <div class="form-text">Com vários arquivos, cada um usa o próprio nome.</div>
+            </div>
+            <div class="mb-0">
+              <label class="form-label" for="doc_files">Arquivos</label>
+              <input type="file" name="files" id="doc_files" class="form-control" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple required />
+              <div class="form-text">PDF ou imagem, até 15 MB cada.</div>
+            </div>
+          </div>
+          <div class="modal-footer bg-light">
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary btn-sm px-3">Enviar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  {% include "ativos/partials/asset_modal.html" %}
+{% endblock %}

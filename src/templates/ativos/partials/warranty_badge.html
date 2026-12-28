@@ -1,0 +1,17 @@
+{% with status=asset.warranty_status days=asset.days_left %}
+  {% if status == "active" %}
+    <span class="badge rounded-pill text-bg-success-subtle border border-success-subtle text-success-emphasis">
+      <i class="bi bi-shield-check me-1"></i>Vigente até {{ asset.coverage_end|date:"d/m/Y" }}{% if asset.in_extended_warranty %} · estendida{% endif %}
+    </span>
+  {% elif status == "expiring" %}
+    <span class="badge rounded-pill text-bg-warning-subtle border border-warning-subtle text-warning-emphasis">
+      <i class="bi bi-hourglass-split me-1"></i>{% if days == 0 %}Vence hoje{% elif days == 1 %}Vence amanhã{% else %}Vence em {{ days }} dias{% endif %}{% if asset.in_extended_warranty %} · estendida{% endif %}
+    </span>
+  {% elif status == "expired" %}
+    <span class="badge rounded-pill text-bg-secondary-subtle border border-secondary-subtle text-secondary-emphasis">
+      <i class="bi bi-shield-x me-1"></i>Vencida em {{ asset.coverage_end|date:"d/m/Y" }}
+    </span>
+  {% else %}
+    <span class="badge rounded-pill text-bg-light border text-muted">Sem garantia</span>
+  {% endif %}
+{% endwith %}

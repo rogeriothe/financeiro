@@ -29,6 +29,7 @@ urlpatterns = [
     path("cartao/", include("cartao.urls")),
     path("tarefas/", include("tarefas.urls")),
     path("investimentos/", include("investimentos.urls")),
+    path("ativos/", include("ativos.urls")),
     path("configuracoes/", include("configuracoes.urls")),
     path(
         "login/",

@@ -1,0 +1,147 @@
+{% load fmt %}
+<div class="modal fade" id="assetModal" tabindex="-1" aria-labelledby="assetModalTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow">
+      <form method="post" id="assetForm" action="{% url 'ativos:asset_create' %}" enctype="multipart/form-data">{% csrf_token %}
+        <input type="hidden" name="return_to" value="{{ current_url }}" />
+        <div class="modal-header border-bottom">
+          <h5 class="modal-title fw-semibold" id="assetModalTitle">Novo ativo</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label" for="asset_name">Nome</label>
+              <input type="text" name="name" id="asset_name" class="form-control" maxlength="150" placeholder="Ex.: Geladeira Frost Free 480L" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_category">Categoria</label>
+              <select name="category" id="asset_category" class="form-select">
+                {% for value, label in category_choices %}
+                  <option value="{{ value }}">{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_brand">Marca</label>
+              <input type="text" name="brand" id="asset_brand" class="form-control" maxlength="100" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_model">Modelo</label>
+              <input type="text" name="model" id="asset_model" class="form-control" maxlength="100" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_serial">Nº de série</label>
+              <input type="text" name="serial_number" id="asset_serial" class="form-control" maxlength="100" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_purchase_date">Data da compra</label>
+              <input type="date" name="purchase_date" id="asset_purchase_date" class="form-control" required />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_value">Valor pago (R$)</label>
+              <input type="number" name="purchase_value" id="asset_value" class="form-control" min="0" step="0.01" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_store">Loja</label>
+              <input type="text" name="store" id="asset_store" class="form-control" maxlength="150" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_warranty">Garantia de fábrica (meses)</label>
+              <input type="number" name="warranty_months" id="asset_warranty" class="form-control" min="0" step="1" value="12" />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="asset_extended">Garantia estendida (meses)</label>
+              <input type="number" name="extended_warranty_months" id="asset_extended" class="form-control" min="0" step="1" value="0" />
+              <div class="form-text">Conta a partir do fim da garantia de fábrica.</div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label">Cobertura até</label>
+              <div class="form-control-plaintext fw-semibold tabular-nums" id="asset_coverage_preview">—</div>
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="asset_notes">Observações</label>
+              <textarea name="notes" id="asset_notes" class="form-control" rows="2"></textarea>
+            </div>
+            <div class="col-12" id="asset_files_group">
+              <label class="form-label" for="asset_files">Documentos (opcional)</label>
+              <div class="input-group">
+                <select name="documents_kind" class="form-select" style="max-width: 200px;" aria-label="Tipo dos documentos">
+                  {% for value, label in document_kind_choices %}
+                    <option value="{{ value }}"{% if value == "nota_fiscal" %} selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+                <input type="file" name="files" id="asset_files" class="form-control" accept=".pdf,.png,.jpg,.jpeg,.webp" multiple />
+              </div>
+              <div class="form-text">PDF ou imagem, até 15 MB cada. Você pode anexar outros depois.</div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer bg-light">
+          <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+          <button type="submit" id="assetSubmitBtn" class="btn btn-primary btn-sm px-3">Cadastrar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+  const ASSETS = {{ assets_map|tojson }};
+  const ASSET_FIELDS = {
+    name: "asset_name",
+    category: "asset_category",
+    brand: "asset_brand",
+    model: "asset_model",
+    serial_number: "asset_serial",
+    store: "asset_store",
+    purchase_date: "asset_purchase_date",
+    purchase_value: "asset_value",
+    warranty_months: "asset_warranty",
+    extended_warranty_months: "asset_extended",
+    notes: "asset_notes",
+  };
+
+  // Mesma regra do servidor: em mês mais curto, usa o último dia.
+  function addMonths(iso, months) {
+    const [y, m, d] = iso.split("-").map(Number);
+    const index = y * 12 + (m - 1) + months;
+    const year = Math.floor(index / 12);
+    const month = index % 12;
+    const lastDay = new Date(year, month + 1, 0).getDate();
+    return new Date(year, month, Math.min(d, lastDay));
+  }
+
+  function updateCoveragePreview() {
+    const iso = document.getElementById("asset_purchase_date").value;
+    const months =
+      (parseInt(document.getElementById("asset_warranty").value, 10) || 0) +
+      (parseInt(document.getElementById("asset_extended").value, 10) || 0);
+    const target = document.getElementById("asset_coverage_preview");
+    target.textContent = iso && months > 0 ? addMonths(iso, months).toLocaleDateString("pt-BR") : "—";
+  }
+
+  ["asset_purchase_date", "asset_warranty", "asset_extended"].forEach((id) => {
+    document.getElementById(id).addEventListener("input", updateCoveragePreview);
+  });
+
+  function openAssetModal(assetId) {
+    const asset = assetId ? ASSETS[assetId] : null;
+    const form = document.getElementById("assetForm");
+    form.reset();
+    form.action = asset ? "/ativos/" + asset.id + "/edit/" : "{% url 'ativos:asset_create' %}";
+    document.getElementById("assetModalTitle").textContent = asset ? "Editar ativo" : "Novo ativo";
+    document.getElementById("assetSubmitBtn").textContent = asset ? "Atualizar" : "Cadastrar";
+    // Na edição, documentos são gerenciados na página do ativo.
+    document.getElementById("asset_files_group").hidden = Boolean(asset);
+    if (asset) {
+      Object.entries(ASSET_FIELDS).forEach(([key, id]) => {
+        document.getElementById(id).value = asset[key] ?? "";
+      });
+    } else {
+      document.getElementById("asset_purchase_date").value = new Date().toLocaleDateString("sv-SE");
+    }
+    updateCoveragePreview();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("assetModal")).show();
+  }
+</script>

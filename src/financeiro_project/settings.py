@@ -33,6 +33,7 @@ INSTALLED_APPS = [
     "cartao",
     "tarefas",
     "investimentos",
+    "ativos",
     "configuracoes",
 ]
 
