@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from configuracoes.anonimizacao import anonimizar_pdf
 from configuracoes.services import build_active_provider
+from core import defaults
 from core.ai import AIAttachment, AIError
 from core.models import Category
 from entries.models import CostCenter
@@ -28,7 +29,7 @@ from .models import CENT, Cartao, FaturaPdf, Gasto
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_FALLBACK_LABEL = "-- definir depois --"
+DEFAULT_FALLBACK_LABEL = defaults.FALLBACK_LABEL
 # "LOJA X 03/10", "LOJA X PARC 03/10", "LOJA X - Parcela 3 de 10".
 INSTALLMENT_SUFFIX = re.compile(
     r"[\s\-–(]*(parc(ela)?\.?\s*)?\d{1,2}\s*(/|de)\s*\d{1,2}\)?\s*$",
@@ -351,8 +352,8 @@ class InvoiceImportService:
         Compras idênticas repetidas contam uma a uma.
         """
         existing = self._existing_by_signature(cartao, transactions)
-        fallback_category = self._ensure_category(DEFAULT_FALLBACK_LABEL)
-        fallback_cost_center = self._ensure_cost_center(DEFAULT_FALLBACK_LABEL)
+        fallback_category = defaults.fallback_category()
+        fallback_cost_center = defaults.fallback_cost_center()
         ignored_count = 0
         created_ids: list[int] = []
         for transaction in transactions:
@@ -452,10 +453,3 @@ class InvoiceImportService:
             return None
         return queryset.filter(description__iexact=description.strip()).first()
 
-    def _ensure_category(self, description: str) -> Category:
-        category, _ = Category.objects.get_or_create(description=description)
-        return category
-
-    def _ensure_cost_center(self, description: str) -> CostCenter:
-        cost_center, _ = CostCenter.objects.get_or_create(description=description)
-        return cost_center

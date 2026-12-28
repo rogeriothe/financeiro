@@ -3,7 +3,7 @@ title: Conciliar parcelas do cartão aplica a descrição e concilia todas; a de
 author: Rogério
 date: 2026-12-28
 branch: master
-cost: { minutes: 18, tokens: 198634 }
+cost: { minutes: 24, tokens: 238602 }
 id: l-26fb5fd0
 scope: repo
 status: active
@@ -16,6 +16,10 @@ touches:
   - src/ativos/services/fiscal.py
   - src/ativos/views.py
   - src/templates/ativos/index.html
+  - src/ativos/tests/test_fiscal.py
+  - src/ativos/urls.py
+  - src/cartao/migrations/0005_gasto_descricao_fatura.py
+  - src/cartao/models.py
 ---
 
 ## Decided
@@ -28,6 +32,10 @@ touches:
 - NF-e/NFC-e: o ativo é o item de maior valor (`vProd`); os demais itens vão nas observações, because uma nota com vários itens não deve virar vários ativos. NFS-e vira ativo com a descrição do serviço e categoria "Outro".
 - Loja = emitente (fantasia ou razão social), data = emissão, garantia lida do texto `infCpl` ("garantia de 12 meses"/"1 ano"), senão 0.
 - Mesma chave de acesso já anexada: não duplica, leva ao ativo existente.
+- Lançamento (Entry) e gasto do cartão sem categoria ou centro de custo recebem "-- definir depois --" ao salvar (no `save()` do modelo), because assim vale para formulário, bot, Inbox, importação e clonagem sem repetir a regra.
+- Na Inbox, a IA e o histórico tentam classificar primeiro; só o que sobra vira "-- definir depois --". O valor de fallback conta como não localizado: reprocessar a IA ainda pode classificar.
+- O histórico de sugestões ignora "-- definir depois --", otherwise ele viraria a sugestão mais comum.
+- Migração de ajuste em `cartao` 0006: preenche centro de custo nulo em lançamentos, gastos e itens pendentes da Inbox, e categoria nula nos itens pendentes da Inbox.
 
 ## Tried and ruled out
 - Salvar sempre conciliar e checkbox de conciliado: ruled out, o usuário quer salvar sem tirar da fila e um botão explícito.
@@ -41,3 +49,7 @@ In the code: `parcelas_da_compra`, `aplicar_nas_parcelas`, `_existing_by_signatu
 - Categoria padrão é Eletrodoméstico para NF-e; a mensagem pede para conferir.
 
 In the code: `read_purchase` em src/ativos/services/fiscal.py; `asset_import_xml` em src/ativos/views.py; botão em src/templates/ativos/index.html.
+- A migração fica no app `cartao` e não em `entries`, because o teste de migração de `core` roda só com `core` e `entries` instalados, e uma dependência em `cartao` quebra o grafo.
+- `bulk_create`/`update()` não passam pelo `save()`: quem usar precisa aplicar o fallback.
+
+In the code: src/core/defaults.py (`FALLBACK_LABEL`, `fallback_category`, `fallback_cost_center`); `Entry.save` e `Gasto.save`; `_apply_extraction` em src/entries/services/inbox_ai.py; `entry_initial_from_item` e `suggest_from_history` em src/entries/services/inbox.py.

@@ -145,8 +145,8 @@ class InboxAITests(TempMediaMixin, TestCase):
         inbox_ai.process_inbox_item(self.item.pk, provider=provider)
 
         self.item.refresh_from_db()
-        self.assertIsNone(self.item.category_id)
-        self.assertIsNone(self.item.cost_center_id)
+        self.assertEqual(self.item.category.description, "-- definir depois --")
+        self.assertEqual(self.item.cost_center.description, "-- definir depois --")
 
     def test_invalid_enum_values_are_discarded(self) -> None:
         provider = _FakeProvider(

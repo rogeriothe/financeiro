@@ -8,6 +8,7 @@ from django.core.validators import FileExtensionValidator
 from django.db import models
 from django.utils import timezone
 
+from core.defaults import fallback_category, fallback_cost_center
 from core.models import Category
 
 
@@ -105,6 +106,14 @@ class Entry(models.Model):
         ordering = ["-due_date", "-created_at"]
         verbose_name = "lançamento"
         verbose_name_plural = "lançamentos"
+
+    def save(self, *args, **kwargs) -> None:
+        # Sem categoria ou centro de custo localizado, fica para definir depois.
+        if self.category_id is None:
+            self.category = fallback_category()
+        if self.cost_center_id is None:
+            self.cost_center = fallback_cost_center()
+        super().save(*args, **kwargs)
 
     def __str__(self) -> str:  # pragma: no cover - human readable
         return f"{self.description} ({self.due_date:%d/%m/%Y})"

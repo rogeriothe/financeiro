@@ -19,6 +19,7 @@ from django.core.files.base import ContentFile, File
 from django.db import models, transaction
 from django.utils import timezone
 
+from core import defaults
 from entries.forms import EntryForm, InboxLinkEntryForm
 from entries.models import Entry, InboxAttachment, InboxAttachmentSlot, InboxItem
 
@@ -407,8 +408,8 @@ def entry_initial_from_item(item: InboxItem) -> dict[str, Any]:
     amount = abs(item.amount) if item.amount is not None else None
     initial: dict[str, Any] = {
         "description": item.description or item.recipient_name or "",
-        "category": item.category_id,
-        "cost_center": item.cost_center_id,
+        "category": item.category_id or defaults.fallback_category().pk,
+        "cost_center": item.cost_center_id or defaults.fallback_cost_center().pk,
         "forma_pagamento": item.payment_method or Entry.PaymentMethod.PIX,
         "due_date": transaction_date,
         "tipo_lancamento": tipo,
@@ -544,8 +545,19 @@ def suggest_from_history(
     if len(entries) < HISTORY_MIN_OCCURRENCES:
         return HistorySuggestion()
 
-    category_id = _most_common(entry.category_id for entry in entries)
-    cost_center_id = _most_common(entry.cost_center_id for entry in entries)
+    # "-- definir depois --" não é classificação: não serve de sugestão.
+    fallback_category_id = defaults.fallback_category().pk
+    fallback_cost_center_id = defaults.fallback_cost_center().pk
+    category_id = _most_common(
+        entry.category_id
+        for entry in entries
+        if entry.category_id != fallback_category_id
+    )
+    cost_center_id = _most_common(
+        entry.cost_center_id
+        for entry in entries
+        if entry.cost_center_id != fallback_cost_center_id
+    )
     return HistorySuggestion(
         category_id=category_id,
         cost_center_id=cost_center_id,

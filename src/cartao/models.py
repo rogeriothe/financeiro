@@ -12,6 +12,7 @@ from django.db import models
 from django.db.models import Sum
 from django.utils import timezone
 
+from core.defaults import fallback_category, fallback_cost_center
 from core.models import Category
 from entries.models import CostCenter
 
@@ -256,6 +257,14 @@ class Gasto(models.Model):
 
     def __str__(self) -> str:  # pragma: no cover - human readable
         return f"{self.descricao} ({self.cartao.nome_apelido})"
+
+    def save(self, *args, **kwargs) -> None:
+        # Sem categoria ou centro de custo localizado, fica para definir depois.
+        if self.categoria_id is None:
+            self.categoria = fallback_category()
+        if self.cost_center_id is None:
+            self.cost_center = fallback_cost_center()
+        super().save(*args, **kwargs)
 
     def clean(self) -> None:
         super().clean()

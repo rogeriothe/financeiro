@@ -19,6 +19,7 @@ from configuracoes.anonimizacao import (
     termos_cadastrados,
 )
 from configuracoes.services import build_active_provider
+from core import defaults
 from core.ai import AIAttachment, AIError
 from core.models import Category
 from entries.models import CostCenter, Entry, InboxItem
@@ -401,6 +402,14 @@ def _apply_extraction(item: InboxItem, extraction: AIExtraction, *, provider) ->
         item.transaction_date = extraction.transaction_date
     item.transaction_type = extraction.transaction_type or item.transaction_type
     item.payment_method = extraction.payment_method or item.payment_method
+    fallback_category = defaults.fallback_category()
+    fallback_cost_center = defaults.fallback_cost_center()
+    # "-- definir depois --" conta como não localizado: a IA e o histórico
+    # ainda podem classificar.
+    if item.category_id == fallback_category.pk:
+        item.category_id = None
+    if item.cost_center_id == fallback_cost_center.pk:
+        item.cost_center_id = None
     item.category_id = extraction.category_id or item.category_id
     item.cost_center_id = extraction.cost_center_id or item.cost_center_id
 
@@ -413,6 +422,9 @@ def _apply_extraction(item: InboxItem, extraction: AIExtraction, *, provider) ->
         if suggestion.has_data:
             item.category_id = item.category_id or suggestion.category_id
             item.cost_center_id = item.cost_center_id or suggestion.cost_center_id
+
+    item.category_id = item.category_id or fallback_category.pk
+    item.cost_center_id = item.cost_center_id or fallback_cost_center.pk
 
     if extraction.attachment_roles:
         slots = item.get_attachments()
