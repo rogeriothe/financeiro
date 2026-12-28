@@ -18,4 +18,9 @@ urlpatterns = [
         views.document_delete,
         name="document_delete",
     ),
+    path(
+        "<int:pk>/documentos/<int:doc_pk>/danfe/",
+        views.document_danfe,
+        name="document_danfe",
+    ),
 ]

@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
@@ -23,6 +23,8 @@ from .models import (
     DocumentKind,
     WarrantyStatus,
 )
+from .services.danfe import build_danfe
+from .services.nfe import InvalidXML, read_nfe
 
 PAGE_SIZE = 20
 
@@ -225,3 +227,24 @@ def document_delete(request: HttpRequest, pk: int, doc_pk: int) -> HttpResponse:
     document.delete()
     messages.success(request, "Documento removido.")
     return redirect("ativos:detail", pk=pk)
+
+
+@login_required
+@require_GET
+def document_danfe(request: HttpRequest, pk: int, doc_pk: int) -> HttpResponse:
+    """Mostra o XML da NF-e como DANFE em PDF."""
+    document = get_object_or_404(AssetDocument, pk=doc_pk, asset_id=pk)
+    if not document.is_nfe:
+        raise Http404("Este documento não é uma NF-e.")
+    with document.file.open("rb") as handle:
+        data = handle.read()
+    try:
+        nfe = read_nfe(data)
+    except InvalidXML:
+        nfe = None
+    if nfe is None:
+        raise Http404("Não foi possível ler a NF-e deste documento.")
+    response = HttpResponse(build_danfe(nfe), content_type="application/pdf")
+    filename = f"danfe-{nfe.access_key}.pdf"
+    response["Content-Disposition"] = f'inline; filename="{filename}"'
+    return response
