@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 
@@ -125,6 +126,14 @@ class IdentifyTests(SimpleTestCase):
         ):
             with self.subTest(fiscal_type):
                 self.assertTrue(render_pdf(xml, fiscal_type).startswith(b"%PDF"))
+
+    def test_renders_pdf_from_indented_xml(self) -> None:
+        # XML formatado em editor: "<modFrete>\n    0\n  </modFrete>".
+        for xml, fiscal_type in ((NFE_XML, "nfe"), (NFCE_XML, "nfce")):
+            indented = re.sub(rb">([^<>\s][^<>]*)<", rb">\n    \1\n  <", xml)
+            with self.subTest(fiscal_type):
+                pdf = render_pdf(indented, fiscal_type)
+                self.assertTrue(pdf.startswith(b"%PDF"))
 
 
 @override_settings(MEDIA_ROOT=MEDIA)

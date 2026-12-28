@@ -17,6 +17,8 @@ from django.db import models
 NFE = "{http://www.portalfiscal.inf.br/nfe}"
 NFSE = "{http://www.sped.fazenda.gov.br/nfse}"
 DTD = re.compile(rb"<!DOCTYPE|<!ENTITY", re.IGNORECASE)
+# Espaço em branco junto às tags: some no XML indentado ("<cDV>\n  0\n</cDV>").
+PADDING = re.compile(rb">\s+|\s+<")
 WARRANTY = re.compile(r"garantia\D{0,30}?(\d{1,3})\s*(mes(?:es)?|anos?)", re.I)
 
 
@@ -118,9 +120,12 @@ def render_pdf(data: bytes, fiscal_type: str) -> bytes:
     """Gera o DANFE, o DANFCe ou o DANFSE do XML.
 
     O XML passa antes pelo ``parse_xml``, que barra DTD e entidades: a
-    biblioteca lê o XML com o ElementTree sem essa proteção.
+    biblioteca lê o XML com o ElementTree sem essa proteção. O XML indentado
+    perde o espaço em volta dos valores: a biblioteca usa o texto cru como
+    chave (``indPres``, ``modFrete``) e falharia com ``KeyError``.
     """
     parse_xml(data)
+    data = PADDING.sub(lambda m: m.group().strip(), data)
     if fiscal_type == FiscalType.NFE:
         from brazilfiscalreport.danfe import Danfe as Report
     elif fiscal_type == FiscalType.NFCE:
