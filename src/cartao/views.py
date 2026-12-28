@@ -586,7 +586,7 @@ def gasto_revisao(request: HttpRequest) -> HttpResponse:
     )
     # Antes de salvar: a edição pode mudar a descrição que liga as parcelas.
     parcelas = parcelas_da_compra(gasto)
-    _, proximo = _vizinhos(fila, gasto.pk) if gasto.pk in fila else (None, None)
+    descricao_salva = gasto.descricao
     form = GastoForm(request.POST, instance=gasto)
     if not form.is_valid():
         messages.error(request, "Corrija os erros do gasto antes de salvar.")
@@ -601,10 +601,16 @@ def gasto_revisao(request: HttpRequest) -> HttpResponse:
     aplicar = request.POST.get("aplicar_parcelas") == "1"
     with transaction.atomic():
         gasto = form.save(commit=False)
+        if not gasto.descricao_fatura:
+            gasto.descricao_fatura = descricao_salva
         if conciliar:
             gasto.conciliado = True
         gasto.save()
-        atualizadas = aplicar_nas_parcelas(gasto, parcelas) if aplicar else 0
+        atualizadas = (
+            aplicar_nas_parcelas(gasto, parcelas, conciliar=conciliar)
+            if aplicar
+            else 0
+        )
 
     mensagem = (
         f"Gasto '{gasto.descricao}' conciliado."
@@ -612,11 +618,22 @@ def gasto_revisao(request: HttpRequest) -> HttpResponse:
         else f"Gasto '{gasto.descricao}' salvo."
     )
     if atualizadas:
-        plural = "parcela atualizada" if atualizadas == 1 else "parcelas atualizadas"
+        if conciliar:
+            plural = (
+                "parcela conciliada" if atualizadas == 1 else "parcelas conciliadas"
+            )
+        else:
+            plural = (
+                "parcela atualizada" if atualizadas == 1 else "parcelas atualizadas"
+            )
         mensagem += f" {atualizadas} {plural} da mesma compra."
     messages.success(request, mensagem)
     if not conciliar:
         return redirect(_revisao_url(filtros, gasto.pk))
+    # Segue a fila a partir deste gasto, pulando as parcelas conciliadas junto.
+    resolvidos = {gasto.pk} | ({p.pk for p in parcelas} if aplicar else set())
+    depois = fila[fila.index(gasto.pk) + 1 :] if gasto.pk in fila else []
+    proximo = next((pk for pk in depois if pk not in resolvidos), None)
     return redirect(_revisao_url(filtros, proximo))
 
 

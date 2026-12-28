@@ -15,7 +15,7 @@ import fitz
 from django.core.files.base import ContentFile
 from django.db import IntegrityError
 from django.db import transaction as db_transaction
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
 from django.utils import timezone
 
 from configuracoes.anonimizacao import anonimizar_pdf
@@ -106,7 +106,7 @@ def parcelas_da_compra(gasto: Gasto) -> list[Gasto]:
     if gasto.total_parcelas <= 1:
         return []
     data = timezone.localtime(gasto.data_compra).date()
-    chave = description_key(gasto.descricao)
+    chave = description_key(gasto.descricao_chave)
     valor = gasto.valor_parcela
     candidatos = (
         Gasto.objects.select_related("cartao")
@@ -121,20 +121,36 @@ def parcelas_da_compra(gasto: Gasto) -> list[Gasto]:
     return [
         outro
         for outro in candidatos
-        if description_key(outro.descricao) == chave and outro.valor_parcela == valor
+        if description_key(outro.descricao_chave) == chave
+        and outro.valor_parcela == valor
     ]
 
 
-def aplicar_nas_parcelas(gasto: Gasto, parcelas: list[Gasto]) -> int:
-    """Copia categoria, centro de custo e observação do gasto para as parcelas."""
+def aplicar_nas_parcelas(
+    gasto: Gasto, parcelas: list[Gasto], *, conciliar: bool = False
+) -> int:
+    """Copia descrição, categoria, centro de custo e observação para as parcelas.
+
+    Com ``conciliar``, as parcelas também ficam conciliadas. A descrição da
+    fatura de cada parcela é preservada para elas continuarem se achando.
+    """
     if not parcelas:
         return 0
-    return Gasto.objects.filter(pk__in=[parcela.pk for parcela in parcelas]).update(
-        categoria_id=gasto.categoria_id,
-        cost_center_id=gasto.cost_center_id,
-        observacao=gasto.observacao,
-        updated_at=timezone.now(),
+    campos = {
+        "descricao": gasto.descricao,
+        "categoria_id": gasto.categoria_id,
+        "cost_center_id": gasto.cost_center_id,
+        "observacao": gasto.observacao,
+        "updated_at": timezone.now(),
+    }
+    if conciliar:
+        campos["conciliado"] = True
+    pks = [parcela.pk for parcela in parcelas]
+    # Antes de renomear, fixa a descrição original nas que ainda não a têm.
+    Gasto.objects.filter(pk__in=pks, descricao_fatura="").update(
+        descricao_fatura=F("descricao")
     )
+    return Gasto.objects.filter(pk__in=pks).update(**campos)
 
 
 @dataclass(frozen=True)
@@ -377,6 +393,7 @@ class InvoiceImportService:
                     cost_center=cost_center,
                     data_compra=transaction.data_compra,
                     descricao=transaction.descricao,
+                    descricao_fatura=transaction.descricao,
                     valor_total=transaction.valor_parcela,
                     parcela_atual=parcela,
                     total_parcelas=transaction.total_parcelas,
@@ -407,7 +424,7 @@ class InvoiceImportService:
             for item in gasto.parcelas_projetadas():
                 signature = gasto_signature(
                     data_compra=gasto.data_compra,
-                    descricao=gasto.descricao,
+                    descricao=gasto.descricao_chave,
                     total_parcelas=gasto.total_parcelas,
                     valor_parcela=gasto.valor_parcela,
                     parcela=item["parcela"],

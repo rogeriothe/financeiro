@@ -203,6 +203,13 @@ class InvoiceIdempotencyTests(TestCase):
         self.assertEqual(result.imported_count, 1)
         self.assertEqual(self._parcelas(), list(range(3, 11)))
 
+    def test_renamed_installments_are_still_found_on_reimport(self):
+        self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+        Gasto.objects.update(descricao="Sofá da sala")
+        result = self._import([self._line("LOJA X 04/10", "100.00", 4, 10)])
+        self.assertEqual(result.imported_count, 0)
+        self.assertEqual(self._parcelas("Sofá da sala"), list(range(3, 11)))
+
     def test_older_invoice_imported_later_adds_only_missing_parcel(self):
         self._import([self._line("LOJA X 04/10", "100.00", 4, 10)])
         result = self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])

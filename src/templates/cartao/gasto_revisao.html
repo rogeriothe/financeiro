@@ -203,9 +203,11 @@
             </div>
             <div class="modal-body">
               Esta compra tem {{ parcelas|length }} {% if parcelas|length == 1 %}outra parcela{% else %}outras parcelas{% endif %}.
-              Aplicar a <strong>categoria</strong>, o <strong>centro de custo</strong> e a
-              <strong>observação</strong> deste gasto a todas elas, inclusive às já conciliadas?
-              <div class="small text-body-secondary mt-2">Valor, data e descrição das outras parcelas não mudam.</div>
+              Aplicar a <strong>descrição</strong>, a <strong>categoria</strong>, o
+              <strong>centro de custo</strong> e a <strong>observação</strong> deste gasto a
+              todas elas, inclusive às já conciliadas?
+              <div class="small mt-2 d-none" data-aviso-conciliar>Todas as parcelas também ficam conciliadas e saem da fila.</div>
+              <div class="small text-body-secondary mt-2">Valor e data das outras parcelas não mudam.</div>
             </div>
             <div class="modal-footer">
               <button type="button" class="btn btn-outline-secondary" data-aplicar="">Só esta parcela</button>
@@ -235,9 +237,11 @@
 
     if (modalEl && typeof bootstrap !== "undefined") {
       const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+      const avisoConciliar = modalEl.querySelector("[data-aviso-conciliar]");
       form.addEventListener("submit", function (event) {
         if (confirmado) return;
         event.preventDefault();
+        avisoConciliar.classList.toggle("d-none", acaoInput.value !== "conciliar");
         modal.show();
       });
       modalEl.querySelectorAll("button[data-aplicar]").forEach(function (btn) {

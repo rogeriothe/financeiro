@@ -204,8 +204,43 @@ class SalvarRevisaoTests(RevisaoBase):
             self.assertEqual(parcela.observacao, "Revisado")
             self.assertEqual(parcela.valor_total, Decimal("50.00"))
         self.assertTrue(primeira.conciliado)
-        self.assertFalse(segunda.conciliado)
+        self.assertTrue(segunda.conciliado)
         self.assertEqual(segunda.parcela_atual, 2)
+
+    def test_conciliar_parcelas_reusa_descricao_e_pula_na_fila(self) -> None:
+        primeira, segunda, terceira = self._parcelas()
+        depois = self._gasto(descricao="Depois", data_compra=_dt(2026, 1, 20))
+
+        response = self.client.post(
+            self.url,
+            self._post(
+                primeira,
+                descricao="Loja de móveis",
+                aplicar_parcelas="1",
+                acao="conciliar",
+            ),
+        )
+
+        self.assertRedirects(response, f"{self.url}?gasto={depois.pk}")
+        for parcela in (primeira, segunda, terceira):
+            parcela.refresh_from_db()
+            self.assertEqual(parcela.descricao, "Loja de móveis")
+            self.assertEqual(parcela.descricao_fatura, "LOJA PARCELADA")
+            self.assertTrue(parcela.conciliado)
+        # Renomeadas, as parcelas continuam se achando.
+        self.assertEqual(parcelas_da_compra(segunda), [primeira, terceira])
+
+    def test_salvar_aplicando_nao_concilia_as_outras(self) -> None:
+        primeira, segunda, _ = self._parcelas()
+
+        self.client.post(
+            self.url,
+            self._post(primeira, descricao="Loja de móveis", aplicar_parcelas="1"),
+        )
+
+        segunda.refresh_from_db()
+        self.assertEqual(segunda.descricao, "Loja de móveis")
+        self.assertFalse(segunda.conciliado)
 
     def test_sem_flag_nao_altera_outras_parcelas(self) -> None:
         primeira, segunda, _ = self._parcelas()
@@ -226,7 +261,7 @@ class SalvarRevisaoTests(RevisaoBase):
 
         segunda.refresh_from_db()
         self.assertEqual(segunda.categoria, self.mercado)
-        self.assertEqual(segunda.descricao, "LOJA PARCELADA")
+        self.assertEqual(segunda.descricao, "Loja renomeada")
 
 
 class ParcelasDaCompraTests(RevisaoBase):

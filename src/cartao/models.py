@@ -224,6 +224,11 @@ class Gasto(models.Model):
     )
     data_compra = models.DateTimeField("Data da compra")
     descricao = models.CharField("Descrição", max_length=255)
+    # Descrição como veio da fatura: liga as parcelas e a reimportação mesmo
+    # depois que a descrição for renomeada na revisão.
+    descricao_fatura = models.CharField(
+        "Descrição na fatura", max_length=255, blank=True, default=""
+    )
     valor_total = models.DecimalField("Valor total", max_digits=12, decimal_places=2)
     parcela_atual = models.PositiveIntegerField("Parcela atual", default=1)
     total_parcelas = models.PositiveIntegerField("Total de parcelas", default=1)
@@ -267,6 +272,11 @@ class Gasto(models.Model):
             )
         if errors:
             raise ValidationError(errors)
+
+    @property
+    def descricao_chave(self) -> str:
+        """Descrição que identifica a compra: a da fatura, se houver."""
+        return self.descricao_fatura or self.descricao
 
     @property
     def valor_parcela(self) -> Decimal:
