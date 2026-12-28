@@ -23,9 +23,17 @@ from configuracoes.services import build_active_provider
 from core import defaults
 from core.ai import AIAttachment, AIError
 from core.models import Category
-from entries.models import CostCenter
+from entries.models import CostCenter, Entry
 
-from .models import CENT, Cartao, FaturaPdf, Gasto
+from .models import (
+    CENT,
+    PAGAMENTO_FATURA_CATEGORIA,
+    Cartao,
+    CompetenciaFatura,
+    FaturaPdf,
+    Gasto,
+    PagamentoFatura,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -453,3 +461,36 @@ class InvoiceImportService:
             return None
         return queryset.filter(description__iexact=description.strip()).first()
 
+
+
+class PagamentoFaturaError(Exception):
+    """A fatura não pode ganhar um lançamento de pagamento."""
+
+
+@db_transaction.atomic
+def lancar_pagamento_fatura(
+    cartao: Cartao, competencia: CompetenciaFatura
+) -> Entry:
+    """Cria o lançamento a pagar da fatura, em aberto, no vencimento."""
+    if PagamentoFatura.objects.filter(
+        cartao=cartao, ano=competencia.ano, mes=competencia.mes
+    ).exists():
+        raise PagamentoFaturaError("O pagamento desta fatura já foi lançado.")
+    fatura = cartao.fatura(competencia.ano, competencia.mes)
+    if fatura.total <= 0:
+        raise PagamentoFaturaError("A fatura não tem valor a pagar.")
+
+    category, _ = Category.objects.get_or_create(
+        description=PAGAMENTO_FATURA_CATEGORIA
+    )
+    entry = Entry.objects.create(
+        description=f"Fatura {cartao.nome_apelido} {competencia.label}",
+        category=category,
+        forma_pagamento=Entry.PaymentMethod.BOLETO,
+        due_date=fatura.data_vencimento,
+        original_value=-fatura.total,
+    )
+    PagamentoFatura.objects.create(
+        cartao=cartao, ano=competencia.ano, mes=competencia.mes, entry=entry
+    )
+    return entry

@@ -337,3 +337,48 @@ class Gasto(models.Model):
     @property
     def competencia_label(self) -> str:
         return self.competencia_da_parcela(self.parcela_atual).label
+
+
+PAGAMENTO_FATURA_CATEGORIA = "Cartão de crédito"
+
+
+class PagamentoFatura(models.Model):
+    """Lançamento a pagar criado para quitar a fatura de uma competência.
+
+    Com ele, a fatura já está nas contas a pagar: a projeção de caixa usa o
+    lançamento e deixa de somar as parcelas dessa fatura.
+    """
+
+    cartao = models.ForeignKey(
+        Cartao,
+        on_delete=models.CASCADE,
+        related_name="pagamentos",
+        verbose_name="Cartão",
+    )
+    ano = models.PositiveSmallIntegerField("Ano")
+    mes = models.PositiveSmallIntegerField("Mês")
+    # Excluir o lançamento desfaz o vínculo e libera o botão de novo.
+    entry = models.OneToOneField(
+        "entries.Entry",
+        on_delete=models.CASCADE,
+        related_name="pagamento_fatura",
+        verbose_name="Lançamento",
+    )
+    created_at = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "pagamento de fatura"
+        verbose_name_plural = "pagamentos de fatura"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cartao", "ano", "mes"],
+                name="pagamento_fatura_unico_por_competencia",
+            )
+        ]
+
+    def __str__(self) -> str:  # pragma: no cover - human readable
+        return f"{self.cartao.nome_apelido} {self.mes:02d}/{self.ano}"
+
+    @property
+    def competencia(self) -> CompetenciaFatura:
+        return CompetenciaFatura(ano=self.ano, mes=self.mes)

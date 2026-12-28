@@ -11,10 +11,45 @@
       <h1 class="h4 fw-bold mb-0 agenda-month-title">Faturas do cartão</h1>
       <div class="small text-muted">Consulte o fechamento, vencimento e parcelas por competência</div>
     </div>
-    <a href="{% url 'cartao:gasto_list' %}" class="btn btn-outline-secondary btn-sm">
-      <i class="bi bi-bag-check me-1"></i>Ver todos os gastos
-    </a>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <a href="{% url 'cartao:gasto_list' %}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-bag-check me-1"></i>Ver todos os gastos
+      </a>
+      {% if fatura %}
+        {% if pagamento %}
+          <a
+            href="{% url 'entries:edit' pagamento.entry.pk %}"
+            class="btn btn-outline-success btn-sm"
+            id="fatura-pagamento-lancado"
+            title="Abrir o lançamento do pagamento"
+          >
+            <i class="bi bi-check2-circle me-1"></i>Pagamento lançado{% if pagamento.entry.payment_date %} · pago em {{ pagamento.entry.payment_date|date:"d/m/Y" }}{% endif %}
+          </a>
+        {% elif fatura.total > 0 %}
+          <form method="post" action="{% url 'cartao:fatura_lancar_pagamento' %}" class="d-inline" id="fatura-lancar-pagamento">
+            {% csrf_token %}
+            <input type="hidden" name="cartao" value="{{ fatura.cartao.pk }}">
+            <input type="hidden" name="competencia" value="{{ fatura.competencia.label }}">
+            <button
+              type="submit"
+              class="btn btn-primary btn-sm"
+              onclick="return confirm('Criar um lançamento a pagar de R$ {{ fatura.total|brl }} com vencimento em {{ fatura.data_vencimento|date:"d/m/Y" }}?');"
+            >
+              <i class="bi bi-cash-stack me-1"></i>Lançar pagamento
+            </button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </div>
   </div>
+
+  {% if pagamento_divergente %}
+    <div class="alert alert-warning small py-2" role="alert">
+      <i class="bi bi-exclamation-triangle me-1"></i>
+      O pagamento foi lançado com R$ {{ pagamento.entry.original_value_abs|brl }}, mas a fatura soma hoje R$ {{ fatura.total|brl }}.
+      <a href="{% url 'entries:edit' pagamento.entry.pk %}">Ajustar o lançamento</a>
+    </div>
+  {% endif %}
 
   <!-- Barra horizontal de consulta -->
   <div class="entry-toolbar mb-4">

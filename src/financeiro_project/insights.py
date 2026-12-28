@@ -9,7 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from django.db.models import Count, Q, QuerySet, Sum
 from django.db.models.functions import TruncMonth
 
-from cartao.models import Cartao, Gasto
+from cartao.models import Cartao, Gasto, PagamentoFatura
 from core.defaults import FALLBACK_LABEL
 from entries.models import Entry, InboxItem
 
@@ -279,7 +279,7 @@ def _cash_projection(
 
     Entram os lançamentos em aberto (os vencidos contam hoje, pois ainda serão
     pagos) e as faturas do cartão no dia de vencimento. Fatura já vencida é
-    tida como paga.
+    tida como paga, e fatura com pagamento lançado já está nos lançamentos.
     """
     end = today + timedelta(days=PROJECTION_DAYS)
     daily_in: dict[date, Decimal] = defaultdict(lambda: ZERO)
@@ -296,7 +296,10 @@ def _cash_projection(
             daily_out[day] += abs(value)
 
     cartoes = Cartao.objects.in_bulk({key[0] for key in installments})
+    lancadas = set(PagamentoFatura.objects.values_list("cartao_id", "ano", "mes"))
     for (cartao_id, ano, mes), valor in installments.items():
+        if (cartao_id, ano, mes) in lancadas:
+            continue
         vencimento = cartoes[cartao_id].vencimento_para_competencia(ano, mes)
         if today <= vencimento <= end:
             daily_card[vencimento] += valor

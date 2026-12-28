@@ -29,10 +29,12 @@ from core.web import (
 from entries.models import CostCenter
 
 from .forms import CartaoForm, FaturaImportForm, GastoForm
-from .models import Cartao, CompetenciaFatura, FaturaPdf, Gasto
+from .models import Cartao, CompetenciaFatura, FaturaPdf, Gasto, PagamentoFatura
 from .services import (
     InvoiceImportService,
+    PagamentoFaturaError,
     aplicar_nas_parcelas,
+    lancar_pagamento_fatura,
     parcelas_da_compra,
     store_invoice_pdf,
 )
@@ -311,7 +313,24 @@ def _fatura_context(request: HttpRequest) -> dict[str, Any]:
             selected_cartao = ""
             fatura = None
 
+    pagamento = None
+    if fatura is not None:
+        pagamento = (
+            PagamentoFatura.objects.select_related("entry")
+            .filter(
+                cartao=selected_card,
+                ano=fatura.competencia.ano,
+                mes=fatura.competencia.mes,
+            )
+            .first()
+        )
+
     return {
+        "pagamento": pagamento,
+        "pagamento_divergente": (
+            pagamento is not None
+            and pagamento.entry.original_value_abs != fatura.total
+        ),
         "cartoes": cartoes,
         "competencias": competencias,
         "selected_cartao": selected_cartao,
@@ -395,6 +414,32 @@ def gasto_list(request: HttpRequest) -> HttpResponse:
 @require_GET
 def fatura_list(request: HttpRequest) -> HttpResponse:
     return render(request, "cartao/fatura_list.html", _fatura_context(request))
+
+
+@login_required
+@require_POST
+def fatura_lancar_pagamento(request: HttpRequest) -> HttpResponse:
+    cartao = get_object_or_404(Cartao, pk=parse_int(request.POST.get("cartao")) or 0)
+    label = request.POST.get("competencia", "").strip()
+    fatura_url = (
+        reverse("cartao:fatura_list")
+        + "?"
+        + build_querystring(cartao=cartao.pk, competencia=label)
+    )
+    try:
+        competencia = CompetenciaFatura.from_label(label)
+        entry = lancar_pagamento_fatura(cartao, competencia)
+    except ValueError:
+        messages.error(request, "Competência inválida.")
+    except PagamentoFaturaError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(
+            request,
+            f"Lançamento '{entry.description}' criado: R$ {entry.original_value_abs}"
+            f" a pagar em {entry.due_date:%d/%m/%Y}.",
+        )
+    return redirect(fatura_url)
 
 
 @login_required
