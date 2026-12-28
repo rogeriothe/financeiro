@@ -20,6 +20,7 @@ urlpatterns = [
     ),
     path("gastos/", views.gasto_list, name="gasto_list"),
     path("gastos/create/", views.gasto_create, name="gasto_create"),
+    path("gastos/revisao/", views.gasto_revisao, name="gasto_revisao"),
     path("gastos/import/", views.gasto_import, name="gasto_import"),
     path("gastos/<int:pk>/edit/", views.gasto_edit, name="gasto_edit"),
     path("gastos/<int:pk>/delete/", views.gasto_delete, name="gasto_delete"),

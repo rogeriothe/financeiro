@@ -7,6 +7,7 @@ from typing import Any
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, F, ProtectedError, Q, Sum
 from django.http import FileResponse, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -29,7 +30,12 @@ from entries.models import CostCenter
 
 from .forms import CartaoForm, FaturaImportForm, GastoForm
 from .models import Cartao, CompetenciaFatura, FaturaPdf, Gasto
-from .services import InvoiceImportService, store_invoice_pdf
+from .services import (
+    InvoiceImportService,
+    aplicar_nas_parcelas,
+    parcelas_da_compra,
+    store_invoice_pdf,
+)
 
 DEFAULT_SORT_BY = "data_compra"
 DEFAULT_SORT_DIRECTION = "desc"
@@ -199,7 +205,10 @@ def _gasto_context(
         gastos = _sorted_by_competencia(gastos, sort_direction == "desc")
 
     zero = Decimal("0.00")
-    if isinstance(gastos, list):
+    if competencia:
+        # Na competência conta só a parcela daquele mês, não a compra inteira.
+        total_filtrado = sum((gasto.valor_parcela for gasto in gastos), zero)
+    elif isinstance(gastos, list):
         total_filtrado = sum((gasto.valor_total for gasto in gastos), zero)
     else:
         total_filtrado = gastos.aggregate(total=Sum("valor_total"))["total"] or zero
@@ -207,10 +216,15 @@ def _gasto_context(
     page_gastos = list(page_obj.object_list)
 
     cartoes = Cartao.objects.order_by("nome_apelido")
-    limite_total = cartoes.aggregate(total=Sum("limite_total"))["total"] or zero
-    limite_utilizado = (
-        Gasto.objects.aggregate(total=Sum("valor_total"))["total"] or zero
+    # Os cards seguem os filtros: limite dos cartões filtrados, uso dos gastos
+    # filtrados.
+    cartoes_filtrados = (
+        cartoes.filter(pk=cartao_id) if cartao_id is not None else cartoes
     )
+    limite_total = (
+        cartoes_filtrados.aggregate(total=Sum("limite_total"))["total"] or zero
+    )
+    limite_utilizado = total_filtrado
 
     filters = {
         "q": search_query,
@@ -249,6 +263,7 @@ def _gasto_context(
         "has_active_filters": any(filters.values()),
         "current_gastos_url": safe_return_to(request, list_url),
         "edit_query_suffix": edit_query_suffix,
+        "revisao_query": build_querystring(cartao=cartao_id, competencia=competencia),
         "cartoes": cartoes,
         "categorias": Category.objects.order_by("description"),
         "cost_centers": CostCenter.objects.order_by("description"),
@@ -257,6 +272,7 @@ def _gasto_context(
         "selected_categoria": "" if categoria_id is None else str(categoria_id),
         "selected_competencia": competencia,
         "limite_total": limite_total,
+        "limite_cartao": cartoes_filtrados.first() if cartao_id is not None else None,
         "limite_utilizado": limite_utilizado,
         "limite_uso_pct": percentage(limite_utilizado, limite_total),
         "search_query": search_query,
@@ -459,6 +475,149 @@ def gasto_edit(request: HttpRequest, pk: int) -> HttpResponse:
         "cartao/gasto_list.html",
         _gasto_context(request, editing_gasto=gasto),
     )
+
+
+def _filtros_revisao(request: HttpRequest) -> dict[str, Any]:
+    # No POST os filtros vêm com prefixo: "cartao" é o campo do formulário.
+    if request.method == "POST":
+        params, prefix = request.POST, "filtro_"
+    else:
+        params, prefix = request.GET, ""
+    return {
+        "cartao": parse_int(params.get(f"{prefix}cartao")),
+        "competencia": params.get(f"{prefix}competencia", "").strip(),
+    }
+
+
+def _fila_revisao(filtros: dict[str, Any]) -> list[int]:
+    """Gastos não conciliados, da compra mais antiga para a mais recente."""
+    gastos = Gasto.objects.select_related("cartao").filter(conciliado=False)
+    if filtros["cartao"] is not None:
+        gastos = gastos.filter(cartao_id=filtros["cartao"])
+    gastos = gastos.order_by("data_compra", "parcela_atual", "pk")
+    competencia = filtros["competencia"]
+    return [
+        gasto.pk
+        for gasto in gastos
+        if not competencia or gasto.competencia_label == competencia
+    ]
+
+
+def _revisao_url(filtros: dict[str, Any], gasto_id: int | None = None) -> str:
+    query = build_querystring(**filtros, gasto=gasto_id)
+    url = reverse("cartao:gasto_revisao")
+    return f"{url}?{query}" if query else url
+
+
+def _vizinhos(fila: list[int], gasto_id: int) -> tuple[int | None, int | None]:
+    index = fila.index(gasto_id)
+    anterior = fila[index - 1] if index > 0 else None
+    proximo = fila[index + 1] if index + 1 < len(fila) else None
+    return anterior, proximo
+
+
+def _revisao_context(
+    filtros: dict[str, Any],
+    fila: list[int],
+    gasto: Gasto | None,
+    form: GastoForm | None = None,
+) -> dict[str, Any]:
+    filtros_query = build_querystring(**filtros)
+    context: dict[str, Any] = {
+        "gasto": gasto,
+        "total_fila": len(fila),
+        "cartoes": Cartao.objects.order_by("nome_apelido"),
+        "competencias": _competencias_disponiveis(),
+        "selected_cartao": "" if filtros["cartao"] is None else str(filtros["cartao"]),
+        "selected_competencia": filtros["competencia"],
+        "has_active_filters": any(value not in ("", None) for value in filtros.values()),
+        "gastos_url": reverse("cartao:gasto_list")
+        + (f"?{filtros_query}" if filtros_query else ""),
+    }
+    if gasto is None:
+        return context
+    if form is None:
+        form = GastoForm(instance=gasto)
+    anterior, proximo = _vizinhos(fila, gasto.pk) if gasto.pk in fila else (None, None)
+    context.update(
+        {
+            "form": form,
+            "form_values": form_values(form),
+            "form_errors": form.errors,
+            "posicao": fila.index(gasto.pk) + 1 if gasto.pk in fila else None,
+            "anterior_url": _revisao_url(filtros, anterior) if anterior else "",
+            "proximo_url": _revisao_url(filtros, proximo) if proximo else "",
+            "parcelas": parcelas_da_compra(gasto),
+            "categorias": Category.objects.order_by("description"),
+            "cost_centers": CostCenter.objects.order_by("description"),
+        }
+    )
+    return context
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def gasto_revisao(request: HttpRequest) -> HttpResponse:
+    filtros = _filtros_revisao(request)
+    fila = _fila_revisao(filtros)
+    gasto_id = parse_int(
+        (request.POST if request.method == "POST" else request.GET).get("gasto")
+    )
+
+    if request.method == "GET":
+        if gasto_id not in fila:
+            gasto_id = fila[0] if fila else None
+        gasto = (
+            Gasto.objects.select_related("cartao", "categoria", "cost_center", "fatura_pdf")
+            .filter(pk=gasto_id)
+            .first()
+            if gasto_id
+            else None
+        )
+        return render(
+            request,
+            "cartao/gasto_revisao.html",
+            _revisao_context(filtros, fila, gasto),
+        )
+
+    gasto = get_object_or_404(
+        Gasto.objects.select_related("cartao", "categoria", "cost_center", "fatura_pdf"),
+        pk=gasto_id,
+    )
+    # Antes de salvar: a edição pode mudar a descrição que liga as parcelas.
+    parcelas = parcelas_da_compra(gasto)
+    _, proximo = _vizinhos(fila, gasto.pk) if gasto.pk in fila else (None, None)
+    form = GastoForm(request.POST, instance=gasto)
+    if not form.is_valid():
+        messages.error(request, "Corrija os erros do gasto antes de salvar.")
+        return render(
+            request,
+            "cartao/gasto_revisao.html",
+            _revisao_context(filtros, fila, gasto, form=form),
+            status=400,
+        )
+
+    conciliar = request.POST.get("acao") == "conciliar"
+    aplicar = request.POST.get("aplicar_parcelas") == "1"
+    with transaction.atomic():
+        gasto = form.save(commit=False)
+        if conciliar:
+            gasto.conciliado = True
+        gasto.save()
+        atualizadas = aplicar_nas_parcelas(gasto, parcelas) if aplicar else 0
+
+    mensagem = (
+        f"Gasto '{gasto.descricao}' conciliado."
+        if conciliar
+        else f"Gasto '{gasto.descricao}' salvo."
+    )
+    if atualizadas:
+        plural = "parcela atualizada" if atualizadas == 1 else "parcelas atualizadas"
+        mensagem += f" {atualizadas} {plural} da mesma compra."
+    messages.success(request, mensagem)
+    if not conciliar:
+        return redirect(_revisao_url(filtros, gasto.pk))
+    return redirect(_revisao_url(filtros, proximo))
 
 
 @login_required

@@ -19,6 +19,12 @@
       </div>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2">
+      <a
+        href="{% url 'cartao:gasto_revisao' %}{% if revisao_query %}?{{ revisao_query }}{% endif %}"
+        class="btn btn-outline-secondary"
+      >
+        <i class="bi bi-check2-square me-1"></i>Revisar
+      </a>
       <button
         type="button"
         class="btn btn-outline-secondary"
@@ -86,7 +92,7 @@
         <div class="inv-kpi-value text-dark tabular-nums">
           R$ {{ limite_total|brl }}
         </div>
-        <div class="inv-kpi-sub">Todos os cartões cadastrados</div>
+        <div class="inv-kpi-sub">{% if limite_cartao %}Cartão {{ limite_cartao.nome_apelido }}{% else %}Todos os cartões cadastrados{% endif %}</div>
       </div>
     </div>
     <div class="col-12 col-md-4">
@@ -100,6 +106,7 @@
         <div class="inv-kpi-value text-dark tabular-nums">
           R$ {{ limite_utilizado|brl }}
         </div>
+        <div class="inv-kpi-sub">{% if has_active_filters %}Gastos filtrados{% else %}Todos os gastos{% endif %}</div>
         <div class="entry-progress mt-2" role="progressbar" aria-valuenow="{{ limite_uso_pct }}" aria-valuemin="0" aria-valuemax="100">
           <div
             class="entry-progress-bar {% if limite_uso_pct >= 90 %}entry-progress-bar-danger{% else %}{% if limite_uso_pct >= 75 %}entry-progress-bar-warning{% else %}entry-progress-bar-primary{% endif %}{% endif %}"
@@ -241,7 +248,10 @@
                   {{ gasto.data_compra|date:"d/m/Y H:i" }}
                 </td>
                 <td>
-                  <div class="fw-semibold text-dark">{{ gasto.descricao }}</div>
+                  <div class="fw-semibold text-dark">
+                    {{ gasto.descricao }}
+                    {% if gasto.conciliado %}<span class="badge text-bg-success ms-1 fw-normal">Conciliado</span>{% endif %}
+                  </div>
                   {% if gasto.observacao %}
                     <div class="small text-muted text-truncate" style="max-width: 18rem;">{{ gasto.observacao }}</div>
                   {% endif %}

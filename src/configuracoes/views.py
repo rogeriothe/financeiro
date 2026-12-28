@@ -6,12 +6,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from core.ai import PROVIDERS
 
-from .models import AppSettings, BackgroundTask
+from .forms import DadoPessoalForm
+from .models import AppSettings, BackgroundTask, DadoPessoal
 from .services import (
     PROVIDER_LABELS,
     check_telegram_connection,
@@ -48,6 +50,7 @@ def index(request: HttpRequest) -> HttpResponse:
             "config": config,
             "active_models": config["provider_models"].get(config["ai_provider"], []),
             "recent_tasks": BackgroundTask.objects.all()[:15],
+            "dados_pessoais": DadoPessoal.objects.all(),
         },
     )
 
@@ -136,3 +139,42 @@ def task_list(request: HttpRequest) -> JsonResponse:
 def task_detail(request: HttpRequest, pk: int) -> JsonResponse:
     expire_lost_tasks()
     return JsonResponse(_task_payload(get_object_or_404(BackgroundTask, pk=pk)))
+
+
+def _form_error(request: HttpRequest, form: DadoPessoalForm) -> None:
+    erros = [erro for lista in form.errors.values() for erro in lista]
+    messages.error(request, " ".join(erros) or "Revise o dado pessoal.")
+
+
+@login_required
+@require_POST
+def dado_pessoal_create(request: HttpRequest) -> HttpResponse:
+    form = DadoPessoalForm(request.POST)
+    if form.is_valid():
+        dado = form.save()
+        messages.success(request, f"Dado pessoal '{dado.descricao}' cadastrado.")
+    else:
+        _form_error(request, form)
+    return redirect(f"{reverse('configuracoes:index')}#dados-pessoais")
+
+
+@login_required
+@require_POST
+def dado_pessoal_update(request: HttpRequest, pk: int) -> HttpResponse:
+    dado = get_object_or_404(DadoPessoal, pk=pk)
+    form = DadoPessoalForm(request.POST, instance=dado)
+    if form.is_valid():
+        form.save()
+        messages.success(request, f"Dado pessoal '{dado.descricao}' atualizado.")
+    else:
+        _form_error(request, form)
+    return redirect(f"{reverse('configuracoes:index')}#dados-pessoais")
+
+
+@login_required
+@require_POST
+def dado_pessoal_delete(request: HttpRequest, pk: int) -> HttpResponse:
+    dado = get_object_or_404(DadoPessoal, pk=pk)
+    dado.delete()
+    messages.success(request, f"Dado pessoal '{dado.descricao}' removido.")
+    return redirect(f"{reverse('configuracoes:index')}#dados-pessoais")

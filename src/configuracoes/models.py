@@ -89,3 +89,19 @@ class BackgroundTask(models.Model):
             return "—"
         seconds = (self.finished_at - self.started_at).total_seconds()
         return f"{seconds:.1f} s" if seconds >= 1 else f"{seconds * 1000:.0f} ms"
+
+
+class DadoPessoal(models.Model):
+    """Dado do usuário escondido dos PDFs e textos antes de irem para a IA."""
+
+    descricao = models.CharField("Descrição", max_length=100)
+    valor = models.CharField("Valor", max_length=255, unique=True)
+    created_at = models.DateTimeField("Criado em", auto_now_add=True)
+
+    class Meta:
+        ordering = ["descricao", "pk"]
+        verbose_name = "dado pessoal"
+        verbose_name_plural = "dados pessoais"
+
+    def __str__(self) -> str:  # pragma: no cover - human readable
+        return self.descricao

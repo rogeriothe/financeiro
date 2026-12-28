@@ -13,6 +13,11 @@ from typing import Any
 
 from django.utils import timezone
 
+from configuracoes.anonimizacao import (
+    anonimizar_pdf,
+    anonimizar_texto,
+    termos_cadastrados,
+)
 from configuracoes.services import build_active_provider
 from core.ai import AIAttachment, AIError
 from core.models import Category
@@ -260,6 +265,9 @@ def analyze_inbox_item(item: InboxItem, *, provider=None) -> AIExtraction:
     cost_centers = list(CostCenter.objects.order_by("description"))
     provider = provider or build_active_provider()
 
+    # O comprovante guardado é o original; a IA recebe a cópia sem os dados
+    # pessoais cadastrados (imagens seguem como estão).
+    termos = termos_cadastrados()
     slots = item.get_attachments()
     attachments: list[AIAttachment] = []
     attachment_descriptions: list[str] = []
@@ -270,7 +278,9 @@ def analyze_inbox_item(item: InboxItem, *, provider=None) -> AIExtraction:
         finally:
             slot.file.close()
         mime_type = slot.mime_type or "application/pdf"
-        filename = slot.filename or "comprovante"
+        filename = anonimizar_texto(slot.filename or "comprovante", termos)
+        if mime_type == "application/pdf":
+            data = anonimizar_pdf(data, termos)
         attachments.append(
             AIAttachment(
                 data=data,
@@ -286,7 +296,7 @@ def analyze_inbox_item(item: InboxItem, *, provider=None) -> AIExtraction:
         categories=categories,
         cost_centers=cost_centers,
         today=timezone.localdate().isoformat(),
-        original_text=item.original_text,
+        original_text=anonimizar_texto(item.original_text, termos),
         attachment_descriptions=attachment_descriptions,
     )
     schema = build_result_schema(

@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% load fmt %}
+
+{% block title %}Revisão de gastos · Maneki-Neko{% endblock %}
+
+{% block content %}
+<div id="gasto-revisao-page" class="mb-5">
+  <!-- Cabeçalho -->
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
+    <div>
+      <h1 class="h4 fw-bold mb-0 agenda-month-title">Revisão de gastos</h1>
+      <div class="small text-muted tabular-nums">
+        {% if total_fila %}
+          {% if posicao %}{{ posicao }} de {{ total_fila }}{% else %}{{ total_fila }}{% endif %}
+          {% if total_fila == 1 %}gasto pendente{% else %}gastos pendentes{% endif %} de conciliação
+        {% else %}
+          Nenhum gasto pendente de conciliação
+        {% endif %}
+      </div>
+    </div>
+    <a href="{{ gastos_url }}" class="btn btn-outline-secondary btn-sm">
+      <i class="bi bi-arrow-left me-1"></i>Gastos do cartão
+    </a>
+  </div>
+
+  <!-- Filtros -->
+  <form method="get" action="{% url 'cartao:gasto_revisao' %}" class="card border-0 shadow-sm mb-3">
+    <div class="card-body d-flex flex-wrap align-items-end gap-2">
+      <div>
+        <label class="form-label small mb-1" for="revisao-cartao">Cartão</label>
+        <select name="cartao" id="revisao-cartao" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">Todos</option>
+          {% for c in cartoes %}
+            <option value="{{ c.id }}" {% if selected_cartao == c.id|stringformat:"s" %}selected{% endif %}>{{ c.nome_apelido }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="form-label small mb-1" for="revisao-competencia">Competência</label>
+        <select name="competencia" id="revisao-competencia" class="form-select form-select-sm" onchange="this.form.submit()">
+          <option value="">Todas</option>
+          {% for comp in competencias %}
+            <option value="{{ comp }}" {% if selected_competencia == comp %}selected{% endif %}>{{ comp }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <noscript><button type="submit" class="btn btn-sm btn-outline-secondary">Filtrar</button></noscript>
+      {% if has_active_filters %}
+        <a href="{% url 'cartao:gasto_revisao' %}" class="btn btn-sm btn-link">Limpar filtros</a>
+      {% endif %}
+    </div>
+  </form>
+
+  {% if not gasto %}
+    <div class="card border-0 shadow-sm">
+      <div class="card-body text-center py-5 text-body-secondary">
+        <i class="bi bi-check2-all fs-1 d-block mb-2 text-success"></i>
+        Nenhum gasto pendente de conciliação{% if has_active_filters %} com estes filtros{% endif %}.
+      </div>
+    </div>
+  {% else %}
+    <div class="card border-0 shadow-sm" id="gasto-revisao-card">
+      <div class="card-header bg-transparent d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <div>
+          <div class="fw-semibold">{{ gasto.descricao }}</div>
+          <div class="small text-body-secondary tabular-nums">
+            {{ gasto.cartao.nome_apelido }} · competência {{ gasto.competencia_label }}
+            · parcela {{ gasto.parcela_atual }}/{{ gasto.total_parcelas }}
+            · R$ {{ gasto.valor_parcela|brl }}
+            {% if gasto.conciliado %}<span class="badge text-bg-success ms-1">Conciliado</span>{% endif %}
+          </div>
+        </div>
+        {% if gasto.fatura_pdf %}
+          <a href="{% url 'cartao:fatura_pdf_view' gasto.fatura_pdf.pk %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-file-earmark-pdf me-1"></i>Fatura de origem
+          </a>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        <form method="post" action="{% url 'cartao:gasto_revisao' %}" id="gasto-revisao-form" novalidate>{% csrf_token %}
+          <input type="hidden" name="gasto" value="{{ gasto.pk }}" />
+          <input type="hidden" name="filtro_cartao" value="{{ selected_cartao }}" />
+          <input type="hidden" name="filtro_competencia" value="{{ selected_competencia }}" />
+          <input type="hidden" name="acao" id="revisao-acao" value="salvar" />
+          <input type="hidden" name="aplicar_parcelas" id="revisao-aplicar-parcelas" value="" />
+
+          <div class="row g-3">
+            <div class="col-md-8">
+              <label class="form-label" for="id_descricao">Descrição</label>
+              <input type="text" name="descricao" id="id_descricao" class="form-control" value="{{ form_values.descricao }}" required />
+              {% for err in form_errors.descricao %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="id_cartao">Cartão</label>
+              <select name="cartao" id="id_cartao" class="form-select" required>
+                {% for c in cartoes %}
+                  <option value="{{ c.id }}" {% if form_values.cartao == c.id|stringformat:"s" %}selected{% endif %}>{{ c.nome_apelido }}</option>
+                {% endfor %}
+              </select>
+              {% for err in form_errors.cartao %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label" for="id_categoria">Categoria</label>
+              <select name="categoria" id="id_categoria" class="form-select" required>
+                <option value="">---------</option>
+                {% for cat in categorias %}
+                  <option value="{{ cat.id }}" {% if form_values.categoria == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.description }}</option>
+                {% endfor %}
+              </select>
+              {% for err in form_errors.categoria %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="id_cost_center">Centro de custo</label>
+              <select name="cost_center" id="id_cost_center" class="form-select">
+                <option value="">---------</option>
+                {% for cc in cost_centers %}
+                  <option value="{{ cc.id }}" {% if form_values.cost_center == cc.id|stringformat:"s" %}selected{% endif %}>{{ cc.description }}</option>
+                {% endfor %}
+              </select>
+              {% for err in form_errors.cost_center %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label" for="id_data_compra">Data da compra</label>
+              <input type="datetime-local" name="data_compra" id="id_data_compra" class="form-control" value="{{ form_values.data_compra }}" required />
+              {% for err in form_errors.data_compra %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="id_valor_total">{% if gasto.parcela_avulsa %}Valor da parcela (R$){% else %}Valor total (R$){% endif %}</label>
+              <input type="number" name="valor_total" id="id_valor_total" class="form-control" step="0.01" min="0.01" value="{{ form_values.valor_total }}" required />
+              {% for err in form_errors.valor_total %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label" for="id_parcela_atual">Parcela</label>
+              <input type="number" name="parcela_atual" id="id_parcela_atual" class="form-control" min="1" value="{{ form_values.parcela_atual }}" required />
+              {% for err in form_errors.parcela_atual %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+            <div class="col-6 col-md-2">
+              <label class="form-label" for="id_total_parcelas">De</label>
+              <input type="number" name="total_parcelas" id="id_total_parcelas" class="form-control" min="1" value="{{ form_values.total_parcelas }}" required />
+              {% for err in form_errors.total_parcelas %}<div class="text-danger small mt-1">{{ err }}</div>{% endfor %}
+            </div>
+
+            <div class="col-12">
+              <label class="form-label" for="id_observacao">Observação</label>
+              <textarea name="observacao" id="id_observacao" class="form-control" rows="2">{{ form_values.observacao }}</textarea>
+            </div>
+          </div>
+
+          {% if parcelas %}
+            <div class="alert alert-info small mt-3 mb-0" id="revisao-parcelas">
+              <div class="fw-semibold mb-1">
+                <i class="bi bi-layers me-1"></i>Compra parcelada · {{ parcelas|length }} {% if parcelas|length == 1 %}outra parcela{% else %}outras parcelas{% endif %}
+              </div>
+              <div class="d-flex flex-wrap gap-2">
+                {% for parcela in parcelas %}
+                  <span class="badge rounded-pill {% if parcela.conciliado %}text-bg-success{% else %}text-bg-light border{% endif %} tabular-nums">
+                    {{ parcela.parcela_atual }}/{{ parcela.total_parcelas }} · {{ parcela.competencia_label }}{% if parcela.conciliado %} · conciliada{% endif %}
+                  </span>
+                {% endfor %}
+              </div>
+            </div>
+          {% endif %}
+
+          <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 pt-3 mt-3 border-top">
+            <div class="btn-group">
+              {% if anterior_url %}
+                <a href="{{ anterior_url }}" class="btn btn-outline-secondary" id="revisao-anterior" title="Anterior (←)">
+                  <i class="bi bi-chevron-left me-1"></i>Anterior
+                </a>
+              {% else %}
+                <span class="btn btn-outline-secondary disabled" aria-disabled="true"><i class="bi bi-chevron-left me-1"></i>Anterior</span>
+              {% endif %}
+              {% if proximo_url %}
+                <a href="{{ proximo_url }}" class="btn btn-outline-secondary" id="revisao-proximo" title="Próximo (→)">
+                  Próximo<i class="bi bi-chevron-right ms-1"></i>
+                </a>
+              {% else %}
+                <span class="btn btn-outline-secondary disabled" aria-disabled="true">Próximo<i class="bi bi-chevron-right ms-1"></i></span>
+              {% endif %}
+            </div>
+            <div class="d-flex gap-2">
+              <button type="submit" class="btn btn-outline-primary" data-acao="salvar">
+                <i class="bi bi-floppy me-1"></i>Salvar
+              </button>
+              <button type="submit" class="btn btn-primary" data-acao="conciliar">
+                <i class="bi bi-check2-circle me-1"></i>Salvar e conciliar
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    {% if parcelas %}
+      <div class="modal fade" id="aplicarParcelasModal" tabindex="-1" aria-labelledby="aplicarParcelasModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h5 class="modal-title fw-semibold" id="aplicarParcelasModalLabel">Aplicar às outras parcelas?</h5>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body">
+              Esta compra tem {{ parcelas|length }} {% if parcelas|length == 1 %}outra parcela{% else %}outras parcelas{% endif %}.
+              Aplicar a <strong>categoria</strong>, o <strong>centro de custo</strong> e a
+              <strong>observação</strong> deste gasto a todas elas, inclusive às já conciliadas?
+              <div class="small text-body-secondary mt-2">Valor, data e descrição das outras parcelas não mudam.</div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-aplicar="">Só esta parcela</button>
+              <button type="button" class="btn btn-primary" data-aplicar="1">Aplicar a todas</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    {% endif %}
+  {% endif %}
+</div>
+
+<script>
+  document.addEventListener("DOMContentLoaded", function () {
+    const form = document.getElementById("gasto-revisao-form");
+    if (!form) return;
+    const acaoInput = document.getElementById("revisao-acao");
+    const aplicarInput = document.getElementById("revisao-aplicar-parcelas");
+    const modalEl = document.getElementById("aplicarParcelasModal");
+    let confirmado = false;
+
+    form.querySelectorAll("button[data-acao]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        acaoInput.value = btn.dataset.acao;
+      });
+    });
+
+    if (modalEl && typeof bootstrap !== "undefined") {
+      const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+      form.addEventListener("submit", function (event) {
+        if (confirmado) return;
+        event.preventDefault();
+        modal.show();
+      });
+      modalEl.querySelectorAll("button[data-aplicar]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          aplicarInput.value = btn.dataset.aplicar;
+          confirmado = true;
+          modal.hide();
+          form.submit();
+        });
+      });
+    }
+
+    document.addEventListener("keydown", function (event) {
+      const tag = (event.target.tagName || "").toLowerCase();
+      if (["input", "select", "textarea"].includes(tag) || event.target.isContentEditable) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (document.querySelector(".modal.show")) return;
+      const link =
+        event.key === "ArrowLeft"
+          ? document.getElementById("revisao-anterior")
+          : event.key === "ArrowRight"
+            ? document.getElementById("revisao-proximo")
+            : null;
+      if (link) {
+        event.preventDefault();
+        window.location.href = link.href;
+      }
+    });
+  });
+</script>
+{% endblock %}

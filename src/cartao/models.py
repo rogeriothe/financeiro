@@ -231,6 +231,8 @@ class Gasto(models.Model):
     # Marcado, o gasto é uma única parcela (a ``parcela_atual``) e
     # ``valor_total`` é o valor dela; sem marcar, projeta as parcelas seguintes.
     parcela_avulsa = models.BooleanField("Lançado por parcela", default=False)
+    # Conferido na tela de revisão; só os não conciliados entram na fila.
+    conciliado = models.BooleanField("Conciliado", default=False, db_index=True)
     fatura_pdf = models.ForeignKey(
         FaturaPdf,
         on_delete=models.SET_NULL,

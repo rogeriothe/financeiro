@@ -181,10 +181,18 @@
                     </li>
                     <li>
                       <a
-                        class="dropdown-item app-dropdown-item{% if ns == 'cartao' and 'gasto_' in nav %} active{% endif %}"
+                        class="dropdown-item app-dropdown-item{% if ns == 'cartao' and 'gasto_' in nav and nav != 'gasto_revisao' %} active{% endif %}"
                         href="{% url 'cartao:gasto_list' %}"
                       >
                         <i class="bi bi-bag-check me-2" aria-hidden="true"></i>Gastos do cartão
+                      </a>
+                    </li>
+                    <li>
+                      <a
+                        class="dropdown-item app-dropdown-item{% if ns == 'cartao' and nav == 'gasto_revisao' %} active{% endif %}"
+                        href="{% url 'cartao:gasto_revisao' %}"
+                      >
+                        <i class="bi bi-check2-square me-2" aria-hidden="true"></i>Revisar gastos
                       </a>
                     </li>
                   </ul>

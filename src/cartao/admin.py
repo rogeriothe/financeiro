@@ -27,8 +27,15 @@ class GastoAdmin(admin.ModelAdmin):
         "valor_total",
         "parcela_atual",
         "total_parcelas",
+        "conciliado",
     )
-    list_filter = ("cartao", "categoria", "cost_center", "data_compra")
+    list_filter = (
+        "conciliado",
+        "cartao",
+        "categoria",
+        "cost_center",
+        "data_compra",
+    )
     search_fields = (
         "descricao",
         "cartao__nome_apelido",

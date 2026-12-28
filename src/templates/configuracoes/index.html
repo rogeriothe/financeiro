@@ -10,7 +10,7 @@
     <div>
       <h1 class="h4 fw-bold mb-0 agenda-month-title">Configurações</h1>
       <div class="small text-muted">
-        Provedor de IA para faturas PDF e Inbox, bot do Telegram e fila nativa de tarefas
+        Provedor de IA para faturas PDF e Inbox, dados pessoais, bot do Telegram e fila nativa de tarefas
       </div>
     </div>
     <a href="{% url 'cartao:gasto_list' %}" class="btn btn-outline-secondary btn-sm">
@@ -250,6 +250,73 @@
           </div>
         </form>
         <form method="post" action="{% url 'configuracoes:telegram_test' %}" id="telegram-test-form" class="d-none">{% csrf_token %}</form>
+      </section>
+    </div>
+
+    <!-- Largura total: Dados pessoais apagados antes da IA -->
+    <div class="col-12" id="dados-pessoais">
+      <section class="inv-surface p-4">
+        <div class="mb-3">
+          <h2 class="h6 fw-bold mb-1">
+            <i class="bi bi-shield-lock me-2 text-primary"></i>Dados pessoais
+          </h2>
+          <p class="small text-muted mb-0">
+            Antes de enviar faturas PDF e itens da Inbox para a IA, estes valores são procurados no documento e apagados.
+            O arquivo guardado no sistema continua original. A busca ignora maiúsculas e acentos, e CPF ou outros
+            documentos também são procurados só com os dígitos. PDFs escaneados (imagem) e fotos não são alterados.
+          </p>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead>
+              <tr class="small text-muted">
+                <th style="width: 30%;">Descrição</th>
+                <th>Valor</th>
+                <th class="text-end" style="width: 1%;"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for dado in dados_pessoais %}
+                <tr>
+                  <td>
+                    <input type="text" name="descricao" value="{{ dado.descricao }}" class="form-control form-control-sm" form="dado-pessoal-{{ dado.pk }}" aria-label="Descrição" required />
+                  </td>
+                  <td>
+                    <input type="text" name="valor" value="{{ dado.valor }}" class="form-control form-control-sm" form="dado-pessoal-{{ dado.pk }}" aria-label="Valor" autocomplete="off" required />
+                  </td>
+                  <td class="text-end text-nowrap">
+                    <form method="post" action="{% url 'configuracoes:dado_pessoal_update' dado.pk %}" id="dado-pessoal-{{ dado.pk }}" class="d-inline">{% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-outline-primary" title="Salvar"><i class="bi bi-check2"></i></button>
+                    </form>
+                    <form method="post" action="{% url 'configuracoes:dado_pessoal_delete' dado.pk %}" class="d-inline" onsubmit="return confirm('Remover este dado pessoal?');">{% csrf_token %}
+                      <button type="submit" class="btn btn-sm btn-outline-danger" title="Remover"><i class="bi bi-trash"></i></button>
+                    </form>
+                  </td>
+                </tr>
+              {% empty %}
+                <tr>
+                  <td colspan="3" class="text-center py-3 text-muted small">
+                    Nenhum dado pessoal cadastrado. Cadastre, por exemplo, seu CPF e nome completo.
+                  </td>
+                </tr>
+              {% endfor %}
+              <tr>
+                <td>
+                  <input type="text" name="descricao" class="form-control form-control-sm" form="dado-pessoal-novo" placeholder="Ex.: CPF" aria-label="Nova descrição" required />
+                </td>
+                <td>
+                  <input type="text" name="valor" class="form-control form-control-sm" form="dado-pessoal-novo" placeholder="Ex.: 123.456.789-00" aria-label="Novo valor" autocomplete="off" required />
+                </td>
+                <td class="text-end">
+                  <form method="post" action="{% url 'configuracoes:dado_pessoal_create' %}" id="dado-pessoal-novo">{% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-primary text-nowrap"><i class="bi bi-plus-lg me-1"></i>Adicionar</button>
+                  </form>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
 

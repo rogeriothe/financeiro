@@ -18,6 +18,7 @@ from django.db import transaction as db_transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from configuracoes.anonimizacao import anonimizar_pdf
 from configuracoes.services import build_active_provider
 from core.ai import AIAttachment, AIError
 from core.models import Category
@@ -94,6 +95,48 @@ def gasto_signature(
     )
 
 
+def parcelas_da_compra(gasto: Gasto) -> list[Gasto]:
+    """Outras parcelas da mesma compra, sem o próprio gasto.
+
+    As parcelas importadas são gastos separados sem vínculo no banco; elas se
+    reconhecem pela mesma assinatura da importação (cartão, data da compra,
+    descrição, total de parcelas e valor da parcela). Use o estado salvo do
+    gasto, antes de aplicar uma edição que mude descrição ou valor.
+    """
+    if gasto.total_parcelas <= 1:
+        return []
+    data = timezone.localtime(gasto.data_compra).date()
+    chave = description_key(gasto.descricao)
+    valor = gasto.valor_parcela
+    candidatos = (
+        Gasto.objects.select_related("cartao")
+        .filter(
+            cartao_id=gasto.cartao_id,
+            data_compra__date=data,
+            total_parcelas=gasto.total_parcelas,
+        )
+        .exclude(pk=gasto.pk)
+        .order_by("parcela_atual", "pk")
+    )
+    return [
+        outro
+        for outro in candidatos
+        if description_key(outro.descricao) == chave and outro.valor_parcela == valor
+    ]
+
+
+def aplicar_nas_parcelas(gasto: Gasto, parcelas: list[Gasto]) -> int:
+    """Copia categoria, centro de custo e observação do gasto para as parcelas."""
+    if not parcelas:
+        return 0
+    return Gasto.objects.filter(pk__in=[parcela.pk for parcela in parcelas]).update(
+        categoria_id=gasto.categoria_id,
+        cost_center_id=gasto.cost_center_id,
+        observacao=gasto.observacao,
+        updated_at=timezone.now(),
+    )
+
+
 @dataclass(frozen=True)
 class InvoiceImportResult:
     imported_count: int
@@ -128,8 +171,9 @@ class InvoiceExtractor:
             cost_centers=cost_centers,
             current_year=current_year,
         )
+        # O PDF guardado é o original; a IA recebe a cópia sem os dados pessoais.
         attachment = AIAttachment(
-            data=pdf_bytes,
+            data=anonimizar_pdf(pdf_bytes),
             mime_type="application/pdf",
             filename="fatura.pdf",
         )
