@@ -19,6 +19,8 @@ CATEGORY_ALERT_PCT = Decimal("25")
 CARD_PROJECTION_MONTHS = 6
 CARD_LIMIT_ALERT_PCT = Decimal("80")
 UPCOMING_DAYS = 7
+PROJECTION_DAYS = 90
+PROJECTION_PERIOD_DAYS = 30
 ZERO = Decimal("0.00")
 
 
@@ -214,25 +216,36 @@ def _attention(
     return [item for item in items if item["qtd"]]
 
 
-def _cards(gastos: QuerySet[Gasto], today: date) -> dict[str, object]:
-    """Parcelas já comprometidas nas próximas faturas e uso do limite."""
-    labels = [
-        _month_start(today, offset).strftime("%m/%Y")
-        for offset in range(CARD_PROJECTION_MONTHS)
-    ]
+def _future_installments(
+    gastos: QuerySet[Gasto], today: date
+) -> dict[tuple[int, int, int], Decimal]:
+    """Parcelas a partir da fatura do mês atual: (cartão, ano, mês) -> total."""
     first_month = (today.year, today.month)
-    per_month: dict[str, Decimal] = {label: ZERO for label in labels}
-    committed: dict[int, Decimal] = defaultdict(lambda: ZERO)
-
+    totals: dict[tuple[int, int, int], Decimal] = defaultdict(lambda: ZERO)
     for gasto in gastos.select_related("cartao"):
         for parcela in gasto.parcelas_projetadas():
             mes, ano = (int(part) for part in parcela["competencia"].split("/"))
             if (ano, mes) < first_month:
                 continue
-            valor = Decimal(str(parcela["valor"]))
-            committed[gasto.cartao_id] += valor
-            if parcela["competencia"] in per_month:
-                per_month[parcela["competencia"]] += valor
+            totals[(gasto.cartao_id, ano, mes)] += Decimal(str(parcela["valor"]))
+    return totals
+
+
+def _cards(
+    installments: dict[tuple[int, int, int], Decimal], today: date
+) -> dict[str, object]:
+    """Parcelas já comprometidas nas próximas faturas e uso do limite."""
+    labels = [
+        _month_start(today, offset).strftime("%m/%Y")
+        for offset in range(CARD_PROJECTION_MONTHS)
+    ]
+    per_month: dict[str, Decimal] = {label: ZERO for label in labels}
+    committed: dict[int, Decimal] = defaultdict(lambda: ZERO)
+    for (cartao_id, ano, mes), valor in installments.items():
+        committed[cartao_id] += valor
+        label = f"{mes:02d}/{ano}"
+        if label in per_month:
+            per_month[label] += valor
 
     cartoes = []
     for cartao in Cartao.objects.order_by("nome_apelido"):
@@ -257,6 +270,92 @@ def _cards(gastos: QuerySet[Gasto], today: date) -> dict[str, object]:
     }
 
 
+def _cash_projection(
+    open_entries: QuerySet[Entry],
+    installments: dict[tuple[int, int, int], Decimal],
+    today: date,
+) -> dict[str, object]:
+    """Fluxo acumulado dos próximos 90 dias, a partir de zero.
+
+    Entram os lançamentos em aberto (os vencidos contam hoje, pois ainda serão
+    pagos) e as faturas do cartão no dia de vencimento. Fatura já vencida é
+    tida como paga.
+    """
+    end = today + timedelta(days=PROJECTION_DAYS)
+    daily_in: dict[date, Decimal] = defaultdict(lambda: ZERO)
+    daily_out: dict[date, Decimal] = defaultdict(lambda: ZERO)
+    daily_card: dict[date, Decimal] = defaultdict(lambda: ZERO)
+
+    for due_date, value in open_entries.filter(due_date__lte=end).values_list(
+        "due_date", "original_value"
+    ):
+        day = max(due_date, today)
+        if value >= 0:
+            daily_in[day] += value
+        else:
+            daily_out[day] += abs(value)
+
+    cartoes = Cartao.objects.in_bulk({key[0] for key in installments})
+    for (cartao_id, ano, mes), valor in installments.items():
+        vencimento = cartoes[cartao_id].vencimento_para_competencia(ano, mes)
+        if today <= vencimento <= end:
+            daily_card[vencimento] += valor
+
+    periodos = []
+    for numero in range(PROJECTION_DAYS // PROJECTION_PERIOD_DAYS):
+        periodos.append(
+            {
+                # O primeiro período inclui hoje: dias 0-30, 31-60, 61-90.
+                "inicio": today
+                + timedelta(days=numero * PROJECTION_PERIOD_DAYS + (numero > 0)),
+                "fim": today + timedelta(days=(numero + 1) * PROJECTION_PERIOD_DAYS),
+                "entradas": ZERO,
+                "saidas": ZERO,
+                "cartao": ZERO,
+                "acumulado": ZERO,
+            }
+        )
+
+    labels: list[str] = []
+    series: list[float] = []
+    saldo = ZERO
+    menor = {"valor": ZERO, "data": today}
+    primeiro_negativo: date | None = None
+    for index in range(PROJECTION_DAYS + 1):
+        day = today + timedelta(days=index)
+        periodo = periodos[max(index - 1, 0) // PROJECTION_PERIOD_DAYS]
+        periodo["entradas"] += daily_in[day]
+        periodo["saidas"] += daily_out[day]
+        periodo["cartao"] += daily_card[day]
+        saldo += daily_in[day] - daily_out[day] - daily_card[day]
+        periodo["acumulado"] = saldo
+        if saldo < menor["valor"]:
+            menor = {"valor": saldo, "data": day}
+        if saldo < 0 and primeiro_negativo is None:
+            primeiro_negativo = day
+        labels.append(day.strftime("%d/%m"))
+        series.append(float(saldo))
+
+    for periodo in periodos:
+        periodo["resultado"] = (
+            periodo["entradas"] - periodo["saidas"] - periodo["cartao"]
+        )
+
+    return {
+        "dias": PROJECTION_DAYS,
+        "fim": end,
+        "entradas": sum((p["entradas"] for p in periodos), ZERO),
+        "saidas": sum((p["saidas"] for p in periodos), ZERO),
+        "cartao": sum((p["cartao"] for p in periodos), ZERO),
+        "saldo_final": saldo,
+        "menor": menor,
+        "primeiro_negativo": primeiro_negativo,
+        "periodos": periodos,
+        "labels": labels,
+        "serie": series,
+    }
+
+
 def insights_context(cost_center_id: int | None, today: date) -> dict[str, object]:
     all_entries = Entry.objects.all()
     gastos = Gasto.objects.all()
@@ -267,12 +366,14 @@ def insights_context(cost_center_id: int | None, today: date) -> dict[str, objec
     open_entries = all_entries.open()
 
     categorias = _categories(entries, today)
+    installments = _future_installments(gastos, today)
     return {
         "poupanca": _savings(entries, today),
         "categorias": categorias,
         "categorias_alerta": [c for c in categorias if c["alerta"]],
         "top_pagamentos": _top_payments(entries, today),
         "atencao": _attention(all_entries, open_entries, gastos, today),
-        "cartao": _cards(gastos, today),
+        "cartao": _cards(installments, today),
+        "projecao": _cash_projection(open_entries, installments, today),
         "mes_atual": today.strftime("%m/%Y"),
     }

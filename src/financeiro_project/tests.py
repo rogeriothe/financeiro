@@ -245,6 +245,66 @@ class DashboardInsightsTests(TestCase):
         self.assertTrue(cartao_ctx["cartoes"][0]["alerta"])
 
 
+    def test_cash_projection_90_days(self) -> None:
+        from django.utils import timezone
+
+        from cartao.models import Cartao, Gasto
+
+        cartao = Cartao.objects.create(
+            nome_apelido="Visa",
+            dia_fechamento=25,
+            dia_vencimento=5,
+            limite_total=Decimal("5000.00"),
+        )
+        # Faturas 12/2026 (vence 05/12, já passou), 01/2027 e 02/2027.
+        Gasto.objects.create(
+            cartao=cartao,
+            categoria=self.mercado,
+            cost_center=self.center,
+            data_compra=timezone.make_aware(timezone.datetime(2026, 12, 10, 12)),
+            descricao="TV",
+            valor_total=Decimal("900.00"),
+            total_parcelas=3,
+        )
+        for value, due_date, center in (
+            ("1000.00", date(2026, 12, 20), self.center),
+            ("-2000.00", date(2027, 2, 20), self.center),
+            ("-500.00", date(2027, 4, 1), self.center),  # depois dos 90 dias
+            ("-777.00", date(2026, 12, 20), self.other_center),
+        ):
+            Entry.objects.create(
+                description="Em aberto",
+                category=self.mercado,
+                cost_center=center,
+                due_date=due_date,
+                original_value=Decimal(value),
+            )
+
+        projecao = self._get().context["projecao"]
+
+        self.assertEqual(projecao["entradas"], Decimal("1000.00"))
+        self.assertEqual(projecao["saidas"], Decimal("2050.00"))
+        self.assertEqual(projecao["cartao"], Decimal("600.00"))
+        self.assertEqual(projecao["saldo_final"], Decimal("-1650.00"))
+        self.assertEqual(projecao["primeiro_negativo"], self.today)
+        self.assertEqual(
+            projecao["menor"], {"valor": Decimal("-1650.00"), "data": date(2027, 2, 20)}
+        )
+        self.assertEqual(
+            [p["acumulado"] for p in projecao["periodos"]],
+            [Decimal("650.00"), Decimal("350.00"), Decimal("-1650.00")],
+        )
+        self.assertEqual(
+            [(p["inicio"], p["fim"]) for p in projecao["periodos"]],
+            [
+                (date(2026, 12, 16), date(2027, 1, 15)),
+                (date(2027, 1, 16), date(2027, 2, 14)),
+                (date(2027, 2, 15), date(2027, 3, 16)),
+            ],
+        )
+        self.assertEqual(len(projecao["serie"]), 91)
+
+
 class EntryFormTests(TestCase):
     def setUp(self) -> None:
         self.category = Category.objects.create(description="Serviços")
