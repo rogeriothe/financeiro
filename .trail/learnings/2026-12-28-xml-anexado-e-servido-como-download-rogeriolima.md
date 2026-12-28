@@ -3,7 +3,7 @@ title: XML anexado é servido como download e a NF-e é vista em PDF gerado na h
 author: Rogeriolima
 date: 2026-12-28
 branch: master
-cost: { minutes: 6, tokens: 97809 }
+cost: { minutes: 17, tokens: 182331 }
 id: l-a171743f
 scope: repo
 status: active
@@ -14,16 +14,34 @@ touches:
   - src/ativos/forms.py
   - src/ativos/tests/test_nfe.py
   - nginx/default.conf
+  - src/ativos/migrations/0002_documento_xml_nfe.py
+  - src/ativos/models.py
+  - src/ativos/services/__init__.py
+  - src/ativos/urls.py
+  - src/ativos/views.py
 ---
 
 ## Decided
 - Anexos de ativos aceitam XML. Ao enviar, o XML é lido; se for NF-e/NFC-e (raiz `nfeProc` ou `NFe` no namespace do portal fiscal, com chave de 44 dígitos), grava `nfe_key`, força o tipo "Nota fiscal" e preenche o título. O DANFE é gerado a cada pedido a partir do XML, sem guardar PDF, porque o XML é a fonte da verdade.
 - O nginx serve /media/ sem login, e um XML com namespace XHTML pode rodar script no navegador. Por isso arquivos .xml em /media/ saem com `Content-Disposition: attachment` e `CSP: sandbox`.
 In the code: `src/ativos/services/nfe.py` (read_nfe), `src/ativos/services/danfe.py` (build_danfe), view `document_danfe`, `map $uri` no topo de `nginx/default.conf`.
+- A IA devolve o valor cobrado na fatura (a parcela). O gasto guarda valor_total = parcela × total de parcelas, porque as parcelas seguintes são projetadas a partir do gasto (não há um registro por parcela).
+- Importação idempotente sem campo novo: a assinatura da compra é (data da compra, descrição normalizada sem acento/caixa/pontuação e sem o sufixo "03/10", total de parcelas, valor da parcela), sem o número da parcela. Assim a 4/10 do mês seguinte casa com o gasto criado pela 3/10. Compras idênticas contam uma a uma (duas linhas iguais na fatura viram dois gastos e reimportar não cria mais nenhum).
+- Se uma fatura mais antiga é importada depois, o gasto existente baixa parcela_atual para projetar desde ela.
+In the code: `gasto_signature`, `description_key`, `clean_description` e `InvoiceImportService._save_transactions` em `src/cartao/services.py`.
+- Nada adotado ainda: a troca do gerador próprio aguarda a decisão do usuário. A recomendação foi usar a BrazilFiscalReport direto.
 
 ## Tried and ruled out
 - Location regex aninhada dentro de `location /media/` com `alias`: ruled out because a herança de `alias` em location aninhada é frágil; o `map` com valor vazio (add_header não envia cabeçalho vazio) é mais seguro.
+- Deduplicar por (data, valor_total, descrição exata) como antes: ruled out because descartava a segunda de duas compras iguais e não reconhecia a mesma compra parcelada na fatura seguinte.
+- danfse-brasil: ruled out because só gera DANFSe da NFS-e Nacional (nota de serviço, namespace sped.fazenda.gov.br/nfse) e não lê NF-e de produto, que é a nota de compra de um bem. Também exige WeasyPrint com pango no sistema e fontes Arial/MS Sans Serif, não está no PyPI e a licença pede atribuição visível.
+- nfelib (akretion, MIT): ruled out as dependência para o PDF because o to_pdf dela só reserializa o XML e chama `Danfe(xml=...)` da BrazilFiscalReport; os bindings (nfelib + lxml + xsdata, ~27 MB) só valem para validar, assinar ou transmitir notas, o que o app não faz.
 
 ## Watch out
 - O XML é recusado se tiver DOCTYPE ou ENTITY (uma NF-e nunca usa), contra entidades maliciosas.
 - XML que não é NF-e é aceito e guardado, só não tem visualização em PDF.
+- Gastos importados antes desta mudança podem ter a parcela gravada como valor total; não há como distinguir automaticamente.
+- A data da compra precisa ser a original da compra (o prompt pede isso); se o banco mostrar a data da parcela, a assinatura muda de um mês para o outro.
+- BrazilFiscalReport (LGPL-3, Python puro sobre fpdf2, sem dependência de sistema) gera DANFE, DANFCe (NFC-e) e DANFSE. Testada com o XML de exemplo: 1 página em ~0,1 s.
+- Sem `tpAmb=1` no XML ela imprime "SEM VALOR FISCAL" e o aviso de homologação; o XML de exemplo dos testes não tem `tpAmb`.
+In the code: XML de exemplo em `src/ativos/tests/test_nfe.py` (NFE_XML); gerador atual em `src/ativos/services/danfe.py`.

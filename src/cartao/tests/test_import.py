@@ -96,3 +96,102 @@ class InvoiceImportServiceTests(TestCase):
         self.assertEqual(result.imported_count, 0)
         self.assertEqual(result.ignored_count, 1)
         self.assertEqual(Gasto.objects.count(), 1)
+
+
+class _FakeProvider:
+    provider_label = "Fake"
+    model_name = "fake"
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def generate_json(self, **kwargs):
+        return self.payload
+
+
+class InvoiceIdempotencyTests(TestCase):
+    def setUp(self) -> None:
+        self.cartao = Cartao.objects.create(
+            nome_apelido="Visa",
+            dia_fechamento=5,
+            dia_vencimento=12,
+            limite_total=Decimal("10000.00"),
+        )
+
+    def _line(self, description, value, current=1, total=1, day="2026-11-20"):
+        return {
+            "date": day,
+            "description": description,
+            "value": value,
+            "category": "",
+            "cost_center": "",
+            "installment_current": current,
+            "installment_total": total,
+            "observation": "",
+        }
+
+    def _import(self, lines):
+        from cartao.services import InvoiceExtractor
+
+        service = InvoiceImportService(
+            extractor=InvoiceExtractor(provider=_FakeProvider(lines))
+        )
+        service._prepare_pdf = lambda uploaded_file: b"fake-pdf"  # type: ignore[method-assign]
+        return service.import_pdf(
+            cartao=self.cartao,
+            uploaded_file=SimpleUploadedFile("fatura.pdf", b"fake"),
+            filename="fatura.pdf",
+        )
+
+    def test_installment_value_becomes_purchase_total_and_projects_future(self):
+        self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+        gasto = Gasto.objects.get()
+        self.assertEqual(gasto.descricao, "LOJA X")
+        self.assertEqual(gasto.valor_total, Decimal("1000.00"))
+        self.assertEqual(gasto.valor_parcela, Decimal("100.00"))
+        parcelas = gasto.parcelas_projetadas()
+        self.assertEqual([p["parcela"] for p in parcelas], list(range(3, 11)))
+        self.assertEqual(parcelas[-1]["competencia"], "09/2027")
+        self.assertEqual(self.cartao.total_fatura(2027, 9), Decimal("100.00"))
+
+    def test_reimport_same_invoice_creates_nothing(self):
+        lines = [
+            self._line("Café", "8.00"),
+            self._line("Café", "8.00"),
+            self._line("LOJA X 03/10", "100.00", 3, 10),
+        ]
+        first = self._import(lines)
+        self.assertEqual(first.imported_count, 3)
+        second = self._import(
+            [
+                self._line("CAFE", "8.00"),
+                self._line("cafe", "8.00"),
+                self._line("Loja X - Parcela 3 de 10", "100.00", 3, 10),
+            ]
+        )
+        self.assertEqual((second.imported_count, second.ignored_count), (0, 3))
+        self.assertEqual(Gasto.objects.count(), 3)
+
+    def test_next_invoice_installment_matches_existing_purchase(self):
+        self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+        result = self._import(
+            [
+                self._line("LOJA X 04/10", "100.00", 4, 10),
+                self._line("Café", "8.00", day="2026-12-01"),
+            ]
+        )
+        self.assertEqual(result.imported_count, 1)
+        self.assertEqual(Gasto.objects.filter(descricao="LOJA X").count(), 1)
+        self.assertEqual(Gasto.objects.get(descricao="LOJA X").parcela_atual, 3)
+
+    def test_older_invoice_imported_later_extends_projection_back(self):
+        self._import([self._line("LOJA X 04/10", "100.00", 4, 10)])
+        self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+        gasto = Gasto.objects.get()
+        self.assertEqual(gasto.parcela_atual, 3)
+
+    def test_new_identical_purchase_is_still_imported(self):
+        self._import([self._line("Café", "8.00")])
+        result = self._import([self._line("Café", "8.00"), self._line("Café", "8.00")])
+        self.assertEqual(result.imported_count, 1)
+        self.assertEqual(Gasto.objects.count(), 2)

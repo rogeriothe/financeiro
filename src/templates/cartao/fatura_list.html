@@ -112,7 +112,12 @@
                   <td class="tabular-nums text-nowrap text-body-secondary">
                     {{ item.gasto.data_compra|date:"d/m/Y H:i" }}
                   </td>
-                  <td class="fw-semibold text-dark">{{ item.gasto.descricao }}</td>
+                  <td>
+                    <div class="fw-semibold text-dark">{{ item.gasto.descricao }}</div>
+                    {% if item.gasto.observacao %}
+                      <div class="small text-muted text-truncate" style="max-width: 22rem;" title="{{ item.gasto.observacao }}">{{ item.gasto.observacao }}</div>
+                    {% endif %}
+                  </td>
                   <td class="text-body-secondary">{{ item.gasto.categoria.description }}</td>
                   <td class="tabular-nums text-body-secondary">
                     {{ item.numero_parcela }}/{{ item.gasto.total_parcelas }}

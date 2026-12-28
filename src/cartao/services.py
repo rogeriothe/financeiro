@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import unicodedata
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import BinaryIO
 
 import fitz
+from django.db import transaction as db_transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -16,11 +20,30 @@ from core.ai import AIAttachment, AIError
 from core.models import Category
 from entries.models import CostCenter
 
-from .models import Cartao, Gasto
+from .models import CENT, Cartao, Gasto
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_FALLBACK_LABEL = "-- definir depois --"
+# "LOJA X 03/10", "LOJA X PARC 03/10", "LOJA X - Parcela 3 de 10".
+INSTALLMENT_SUFFIX = re.compile(
+    r"[\s\-–(]*(parc(ela)?\.?\s*)?\d{1,2}\s*(/|de)\s*\d{1,2}\)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def clean_description(value: str) -> str:
+    """Tira o número da parcela do fim da descrição."""
+    text = " ".join(value.split())
+    cleaned = INSTALLMENT_SUFFIX.sub("", text).strip(" -–")
+    return cleaned or text
+
+
+def description_key(value: str) -> str:
+    """Forma comparável da descrição: sem acento, caixa, espaços ou parcela."""
+    text = unicodedata.normalize("NFKD", clean_description(value))
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    return re.sub(r"[^0-9a-z]+", "", text.casefold())
 
 
 class InvoiceImportError(Exception):
@@ -29,6 +52,8 @@ class InvoiceImportError(Exception):
 
 @dataclass(frozen=True)
 class ExtractedTransaction:
+    """Uma linha da fatura. ``valor_total`` é o da compra inteira."""
+
     data_compra: datetime
     descricao: str
     valor_total: Decimal
@@ -37,6 +62,27 @@ class ExtractedTransaction:
     parcela_atual: int
     total_parcelas: int
     observacao: str
+
+    @property
+    def valor_parcela(self) -> Decimal:
+        return _installment(self.valor_total, self.total_parcelas)
+
+
+def _installment(total: Decimal, parcelas: int) -> Decimal:
+    # Mesmo arredondamento de Gasto.valor_parcela.
+    return (total / max(parcelas, 1)).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def gasto_signature(
+    *, data_compra: datetime, descricao: str, total_parcelas: int, valor_parcela
+) -> tuple:
+    """Identifica a mesma compra em faturas diferentes, qualquer que seja a parcela."""
+    return (
+        timezone.localtime(data_compra).date(),
+        description_key(descricao),
+        total_parcelas,
+        Decimal(valor_parcela).quantize(CENT),
+    )
 
 
 @dataclass(frozen=True)
@@ -102,14 +148,17 @@ Regras:
 - Cada objeto deve conter exatamente:
   - "date": string no formato YYYY-MM-DD
   - "description": texto da compra
-  - "value": número decimal positivo
+  - "value": número decimal positivo com o valor cobrado nesta fatura (o da parcela, quando parcelado)
   - "category": categoria em português
   - "cost_center": centro de custo em português
   - "installment_current": número inteiro da parcela atual
   - "installment_total": número inteiro do total de parcelas
-  - "observation": texto curto opcional
+  - "observation": texto curto opcional (ex.: cidade, cotação de compra internacional); vazio se não houver
 - Se a fatura não informar o ano da compra, infira pelo contexto da própria fatura; se ainda assim não for possível, use {current_year}.
 - Se a compra for à vista, use 1 e 1 para as parcelas.
+- Em compras parceladas, "date" é a data da compra original mostrada na fatura, e "description" não inclui o número da parcela (ex.: "LOJA X 03/10" vira "LOJA X", parcela 3 de 10).
+- Copie a descrição como aparece na fatura, sem resumir nem traduzir.
+- Compras iguais repetidas na fatura (mesma data, descrição e valor) são linhas separadas: retorne cada uma.
 - Use estas categorias quando houver correspondência clara: {json.dumps(categories, ensure_ascii=False)}.
 - Use estes centros de custo quando houver correspondência clara: {json.dumps(cost_centers, ensure_ascii=False)}.
 - Se não localizar categoria ou centro de custo com segurança, retorne exatamente "{DEFAULT_FALLBACK_LABEL}".
@@ -131,15 +180,17 @@ Regras:
         if parsed_date.year < 1900:
             parsed_date = parsed_date.replace(year=current_year)
         aware_datetime = timezone.make_aware(datetime.combine(parsed_date, time.min))
-        value = Decimal(str(item.get("value", "0"))).copy_abs()
+        installment_value = Decimal(str(item.get("value", "0"))).copy_abs()
         parcela_atual = max(int(item.get("installment_current", 1) or 1), 1)
         total_parcelas = max(int(item.get("installment_total", 1) or 1), 1)
         if parcela_atual > total_parcelas:
             parcela_atual = total_parcelas
         return ExtractedTransaction(
             data_compra=aware_datetime,
-            descricao=str(item.get("description", "")).strip(),
-            valor_total=value,
+            descricao=clean_description(str(item.get("description", ""))),
+            # A fatura mostra a parcela; o gasto guarda a compra inteira, e as
+            # parcelas seguintes saem projetadas nas próximas faturas.
+            valor_total=(installment_value * total_parcelas).quantize(CENT),
             categoria=str(item.get("category", DEFAULT_FALLBACK_LABEL)).strip()
             or DEFAULT_FALLBACK_LABEL,
             centro_custo=str(item.get("cost_center", DEFAULT_FALLBACK_LABEL)).strip()
@@ -177,6 +228,25 @@ class InvoiceImportService:
             ),
             current_year=timezone.localdate().year,
         )
+        with db_transaction.atomic():
+            return self._save_transactions(
+                cartao=cartao, transactions=transactions, filename=filename
+            )
+
+    def _save_transactions(
+        self,
+        *,
+        cartao: Cartao,
+        transactions: list[ExtractedTransaction],
+        filename: str,
+    ) -> InvoiceImportResult:
+        """Grava só o que ainda não existe, para reimportar sem duplicar.
+
+        A mesma compra é reconhecida em qualquer fatura (a parcela 4/10 do mês
+        seguinte casa com o gasto criado pela 3/10), e compras idênticas
+        repetidas contam uma a uma.
+        """
+        existing = self._existing_by_signature(cartao, transactions)
         fallback_category = self._ensure_category(DEFAULT_FALLBACK_LABEL)
         fallback_cost_center = self._ensure_cost_center(DEFAULT_FALLBACK_LABEL)
         imported_count = 0
@@ -186,7 +256,19 @@ class InvoiceImportService:
             if not transaction.descricao or transaction.valor_total <= 0:
                 ignored_count += 1
                 continue
-            if self._is_duplicate(cartao=cartao, transaction=transaction):
+            signature = gasto_signature(
+                data_compra=transaction.data_compra,
+                descricao=transaction.descricao,
+                total_parcelas=transaction.total_parcelas,
+                valor_parcela=transaction.valor_parcela,
+            )
+            matches = existing[signature]
+            if matches:
+                gasto = matches.pop(0)
+                # Fatura mais antiga importada depois: projeta desde esta parcela.
+                if transaction.parcela_atual < gasto.parcela_atual:
+                    gasto.parcela_atual = transaction.parcela_atual
+                    gasto.save(update_fields=["parcela_atual", "updated_at"])
                 ignored_count += 1
                 continue
             category = self._resolve_by_description(
@@ -217,6 +299,26 @@ class InvoiceImportService:
             created_ids=created_ids,
         )
 
+    def _existing_by_signature(
+        self, cartao: Cartao, transactions: list[ExtractedTransaction]
+    ) -> dict[tuple, list[Gasto]]:
+        dates = {timezone.localtime(t.data_compra).date() for t in transactions}
+        existing: dict[tuple, list[Gasto]] = defaultdict(list)
+        gastos = (
+            Gasto.objects.select_for_update()
+            .filter(cartao=cartao, data_compra__date__in=dates)
+            .order_by("pk")
+        )
+        for gasto in gastos:
+            signature = gasto_signature(
+                data_compra=gasto.data_compra,
+                descricao=gasto.descricao,
+                total_parcelas=gasto.total_parcelas,
+                valor_parcela=gasto.valor_parcela,
+            )
+            existing[signature].append(gasto)
+        return existing
+
     def _prepare_pdf(self, uploaded_file: BinaryIO) -> bytes:
         pdf_bytes = uploaded_file.read()
         if not pdf_bytes:
@@ -244,16 +346,3 @@ class InvoiceImportService:
     def _ensure_cost_center(self, description: str) -> CostCenter:
         cost_center, _ = CostCenter.objects.get_or_create(description=description)
         return cost_center
-
-    def _is_duplicate(
-        self,
-        *,
-        cartao: Cartao,
-        transaction: ExtractedTransaction,
-    ) -> bool:
-        return Gasto.objects.filter(
-            cartao=cartao,
-            data_compra__date=transaction.data_compra.date(),
-            valor_total=transaction.valor_total,
-            descricao__iexact=transaction.descricao,
-        ).exists()
