@@ -7,8 +7,8 @@ from typing import Any
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import F, ProtectedError, Q, Sum
-from django.http import HttpRequest, HttpResponse
+from django.db.models import Count, F, ProtectedError, Q, Sum
+from django.http import FileResponse, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -28,8 +28,8 @@ from core.web import (
 from entries.models import CostCenter
 
 from .forms import CartaoForm, FaturaImportForm, GastoForm
-from .models import Cartao, CompetenciaFatura, Gasto
-from .services import InvoiceImportService
+from .models import Cartao, CompetenciaFatura, FaturaPdf, Gasto
+from .services import InvoiceImportService, store_invoice_pdf
 
 DEFAULT_SORT_BY = "data_compra"
 DEFAULT_SORT_DIRECTION = "desc"
@@ -302,6 +302,11 @@ def _fatura_context(request: HttpRequest) -> dict[str, Any]:
         "selected_competencia": selected_competencia,
         "selected_card": selected_card,
         "fatura": fatura,
+        "faturas_pdf": (
+            list(selected_card.faturas_pdf.annotate(gastos_count=Count("gastos")))
+            if selected_card
+            else []
+        ),
     }
 
 
@@ -408,16 +413,18 @@ def gasto_import(request: HttpRequest) -> HttpResponse:
     # O upload é descartado ao fim da requisição; a tarefa recebe uma cópia.
     content = pdf_file.read()
     filename = pdf_file.name
+    fatura_pdf = store_invoice_pdf(cartao=cartao, content=content, filename=filename)
 
     def run() -> tuple[str, int]:
         result = InvoiceImportService().import_pdf(
             cartao=cartao,
             uploaded_file=BytesIO(content),
             filename=filename,
+            fatura_pdf=fatura_pdf,
         )
         summary = (
-            f"Importação concluída: {result.imported_count} gasto(s) criado(s) e "
-            f"{result.ignored_count} ignorado(s)."
+            f"Importação concluída: {result.imported_count} parcela(s) lançada(s) "
+            f"e {result.ignored_count} linha(s) ignorada(s) ou já importada(s)."
         )
         return summary, result.imported_count
 
@@ -461,3 +468,26 @@ def gasto_delete(request: HttpRequest, pk: int) -> HttpResponse:
     gasto.delete()
     messages.success(request, "Gasto removido.")
     return redirect(safe_return_to(request, reverse("cartao:gasto_list")))
+
+
+@login_required
+@require_GET
+def fatura_pdf_view(request: HttpRequest, pk: int) -> FileResponse:
+    fatura_pdf = get_object_or_404(FaturaPdf, pk=pk)
+    return FileResponse(
+        fatura_pdf.arquivo.open("rb"),
+        content_type="application/pdf",
+        filename=fatura_pdf.nome_original,
+        as_attachment=False,
+    )
+
+
+@login_required
+@require_POST
+def fatura_pdf_delete(request: HttpRequest, pk: int) -> HttpResponse:
+    """Remove o PDF guardado; os gastos importados dele continuam."""
+    fatura_pdf = get_object_or_404(FaturaPdf, pk=pk)
+    fatura_pdf.delete()
+    messages.success(request, f"PDF '{fatura_pdf.nome_original}' removido.")
+    fallback = f"{reverse('cartao:fatura_list')}?cartao={fatura_pdf.cartao_id}"
+    return redirect(safe_return_to(request, fallback))

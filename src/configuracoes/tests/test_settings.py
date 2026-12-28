@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import shutil
+import tempfile
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -73,6 +75,12 @@ class SettingsTests(TestCase):
         self.assertNotIn(token, message)
 
     def _import(self, content: bytes = b"%PDF-1.4"):
+        # A importação guarda o PDF: grava numa pasta temporária.
+        media = tempfile.mkdtemp(prefix="cfg-import-")
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        settings_override = override_settings(MEDIA_ROOT=media)
+        settings_override.enable()
+        self.addCleanup(settings_override.disable)
         cartao = Cartao.objects.create(
             nome_apelido="Inter", dia_fechamento=1, dia_vencimento=8, limite_total=10
         )
@@ -89,7 +97,7 @@ class SettingsTests(TestCase):
         task = BackgroundTask.objects.get()
         self.assertEqual(task.status, BackgroundTask.Status.SUCCEEDED)
         self.assertEqual(task.result_count, 2)
-        self.assertContains(response, "2 gasto(s) criado(s)")
+        self.assertContains(response, "2 parcela(s) lançada(s)")
         detail = self.client.get(reverse("configuracoes:tarefa_detail", args=[task.pk]))
         self.assertEqual(detail.json()["status"], "succeeded")
 

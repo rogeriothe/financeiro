@@ -139,7 +139,41 @@
         </table>
       </div>
     </div>
-  {% else %}
+  {% endif %}
+
+  {% if selected_card %}
+    <!-- PDFs de fatura guardados -->
+    <div class="inv-surface overflow-hidden mt-4" id="faturas-pdf">
+      <div class="px-3 py-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <h2 class="h6 fw-bold mb-0">PDFs de fatura importados</h2>
+        <span class="small text-muted">{{ selected_card.nome_apelido }}</span>
+      </div>
+      <ul class="list-group list-group-flush">
+        {% for pdf in faturas_pdf %}
+          <li class="list-group-item d-flex align-items-center gap-3 px-3">
+            <i class="bi bi-file-earmark-pdf text-danger fs-4"></i>
+            <div class="flex-grow-1 min-w-0">
+              <a href="{% url 'cartao:fatura_pdf_view' pdf.pk %}" target="_blank" rel="noopener" class="fw-medium text-decoration-none text-break">{{ pdf.nome_original }}</a>
+              <div class="small text-muted tabular-nums">
+                Enviado em {{ pdf.created_at|date:"d/m/Y H:i" }} · {{ pdf.gastos_count }} parcela{{ pdf.gastos_count|pluralize }} lançada{{ pdf.gastos_count|pluralize }}
+              </div>
+            </div>
+            <a href="{% url 'cartao:fatura_pdf_view' pdf.pk %}" download="{{ pdf.nome_original }}" class="btn btn-outline-secondary btn-sm" title="Baixar" aria-label="Baixar {{ pdf.nome_original }}"><i class="bi bi-download"></i></a>
+            <form method="post" action="{% url 'cartao:fatura_pdf_delete' pdf.pk %}">{% csrf_token %}
+              <input type="hidden" name="return_to" value="{{ request.get_full_path }}" />
+              <button type="submit" class="btn btn-outline-danger btn-sm" title="Excluir PDF" aria-label="Excluir {{ pdf.nome_original }}" onclick="return confirm('Remover este PDF? Os gastos importados dele continuam.');"><i class="bi bi-trash"></i></button>
+            </form>
+          </li>
+        {% empty %}
+          <li class="list-group-item text-center text-muted py-4 small">
+            Nenhum PDF importado para este cartão. Importe pela tela de <a href="{% url 'cartao:gasto_list' %}">gastos</a>.
+          </li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if not fatura %}
     <div class="inv-surface p-5 text-center text-muted">
       <i class="bi bi-receipt fs-3 d-block mb-2"></i>
       <div class="fw-medium text-dark mb-1">Nenhuma fatura selecionada</div>

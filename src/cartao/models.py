@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import calendar
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -165,6 +166,41 @@ class Cartao(models.Model):
         )
 
 
+def _fatura_pdf_path(instance: FaturaPdf, filename: str) -> str:
+    # Nome aleatório: o arquivo só sai pela view com login, nunca por URL direta.
+    return f"faturas/{instance.cartao_id}/{uuid.uuid4().hex}.pdf"
+
+
+class FaturaPdf(models.Model):
+    """PDF de fatura importado, guardado junto do cartão."""
+
+    cartao = models.ForeignKey(
+        Cartao,
+        on_delete=models.CASCADE,
+        related_name="faturas_pdf",
+        verbose_name="Cartão",
+    )
+    arquivo = models.FileField("Arquivo", upload_to=_fatura_pdf_path)
+    nome_original = models.CharField("Arquivo original", max_length=255)
+    # Reenviar o mesmo arquivo reaproveita o registro em vez de guardar outra cópia.
+    sha256 = models.CharField("SHA-256", max_length=64, db_index=True)
+    tamanho = models.PositiveIntegerField("Tamanho (bytes)", default=0)
+    created_at = models.DateTimeField("Enviado em", auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        verbose_name = "PDF de fatura"
+        verbose_name_plural = "PDFs de fatura"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cartao", "sha256"], name="fatura_pdf_unica_por_cartao"
+            )
+        ]
+
+    def __str__(self) -> str:  # pragma: no cover - human readable
+        return f"{self.nome_original} ({self.cartao.nome_apelido})"
+
+
 class Gasto(models.Model):
     cartao = models.ForeignKey(
         Cartao,
@@ -192,6 +228,17 @@ class Gasto(models.Model):
     parcela_atual = models.PositiveIntegerField("Parcela atual", default=1)
     total_parcelas = models.PositiveIntegerField("Total de parcelas", default=1)
     observacao = models.TextField("Observação", blank=True, default="")
+    # Marcado, o gasto é uma única parcela (a ``parcela_atual``) e
+    # ``valor_total`` é o valor dela; sem marcar, projeta as parcelas seguintes.
+    parcela_avulsa = models.BooleanField("Lançado por parcela", default=False)
+    fatura_pdf = models.ForeignKey(
+        FaturaPdf,
+        on_delete=models.SET_NULL,
+        related_name="gastos",
+        verbose_name="Importado do PDF",
+        null=True,
+        blank=True,
+    )
     created_at = models.DateTimeField("Criado em", auto_now_add=True)
     updated_at = models.DateTimeField("Atualizado em", auto_now=True)
 
@@ -221,6 +268,8 @@ class Gasto(models.Model):
 
     @property
     def valor_parcela(self) -> Decimal:
+        if self.parcela_avulsa:
+            return self.valor_total
         return (self.valor_total / self.total_parcelas).quantize(
             CENT,
             rounding=ROUND_HALF_UP,
@@ -249,7 +298,8 @@ class Gasto(models.Model):
 
     def parcelas_projetadas(self) -> list[dict[str, Any]]:
         parcelas = []
-        for parcela in range(self.parcela_atual, self.total_parcelas + 1):
+        ultima = self.parcela_atual if self.parcela_avulsa else self.total_parcelas
+        for parcela in range(self.parcela_atual, ultima + 1):
             competencia = self.competencia_da_parcela(parcela)
             parcelas.append(
                 {

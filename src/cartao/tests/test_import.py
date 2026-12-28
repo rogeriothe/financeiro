@@ -143,16 +143,36 @@ class InvoiceIdempotencyTests(TestCase):
             filename="fatura.pdf",
         )
 
-    def test_installment_value_becomes_purchase_total_and_projects_future(self):
-        self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+    def _parcelas(self, descricao="LOJA X") -> list[int]:
+        return list(
+            Gasto.objects.filter(descricao=descricao)
+            .order_by("parcela_atual")
+            .values_list("parcela_atual", flat=True)
+        )
+
+    def test_installment_purchase_becomes_one_gasto_per_month(self):
+        result = self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+        self.assertEqual(result.imported_count, 8)
+        self.assertEqual(self._parcelas(), list(range(3, 11)))
+        gastos = list(Gasto.objects.order_by("parcela_atual"))
+        for gasto in gastos:
+            self.assertTrue(gasto.parcela_avulsa)
+            self.assertEqual(gasto.valor_total, Decimal("100.00"))
+            self.assertEqual(gasto.total_parcelas, 10)
+            self.assertEqual(len(gasto.parcelas_projetadas()), 1)
+        # Compra em 20/11 com fechamento no dia 5: parcela 1 em 12/2026.
+        self.assertEqual(gastos[0].competencia_label, "02/2027")
+        self.assertEqual(gastos[-1].competencia_label, "09/2027")
+        for ano, mes in ((2027, 2), (2027, 5), (2027, 9)):
+            self.assertEqual(self.cartao.total_fatura(ano, mes), Decimal("100.00"))
+        self.assertEqual(self.cartao.total_fatura(2027, 10), Decimal("0.00"))
+        self.assertEqual(self.cartao.limite_utilizado(), Decimal("800.00"))
+
+    def test_single_payment_is_one_gasto(self):
+        self._import([self._line("Café", "8.00")])
         gasto = Gasto.objects.get()
-        self.assertEqual(gasto.descricao, "LOJA X")
-        self.assertEqual(gasto.valor_total, Decimal("1000.00"))
-        self.assertEqual(gasto.valor_parcela, Decimal("100.00"))
-        parcelas = gasto.parcelas_projetadas()
-        self.assertEqual([p["parcela"] for p in parcelas], list(range(3, 11)))
-        self.assertEqual(parcelas[-1]["competencia"], "09/2027")
-        self.assertEqual(self.cartao.total_fatura(2027, 9), Decimal("100.00"))
+        self.assertEqual((gasto.parcela_atual, gasto.total_parcelas), (1, 1))
+        self.assertEqual(gasto.valor_total, Decimal("8.00"))
 
     def test_reimport_same_invoice_creates_nothing(self):
         lines = [
@@ -161,7 +181,7 @@ class InvoiceIdempotencyTests(TestCase):
             self._line("LOJA X 03/10", "100.00", 3, 10),
         ]
         first = self._import(lines)
-        self.assertEqual(first.imported_count, 3)
+        self.assertEqual(first.imported_count, 10)
         second = self._import(
             [
                 self._line("CAFE", "8.00"),
@@ -170,9 +190,9 @@ class InvoiceIdempotencyTests(TestCase):
             ]
         )
         self.assertEqual((second.imported_count, second.ignored_count), (0, 3))
-        self.assertEqual(Gasto.objects.count(), 3)
+        self.assertEqual(Gasto.objects.count(), 10)
 
-    def test_next_invoice_installment_matches_existing_purchase(self):
+    def test_next_invoice_installment_finds_existing_parcels(self):
         self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
         result = self._import(
             [
@@ -181,14 +201,35 @@ class InvoiceIdempotencyTests(TestCase):
             ]
         )
         self.assertEqual(result.imported_count, 1)
-        self.assertEqual(Gasto.objects.filter(descricao="LOJA X").count(), 1)
-        self.assertEqual(Gasto.objects.get(descricao="LOJA X").parcela_atual, 3)
+        self.assertEqual(self._parcelas(), list(range(3, 11)))
 
-    def test_older_invoice_imported_later_extends_projection_back(self):
+    def test_older_invoice_imported_later_adds_only_missing_parcel(self):
         self._import([self._line("LOJA X 04/10", "100.00", 4, 10)])
-        self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
-        gasto = Gasto.objects.get()
-        self.assertEqual(gasto.parcela_atual, 3)
+        result = self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+        self.assertEqual(result.imported_count, 1)
+        self.assertEqual(self._parcelas(), list(range(3, 11)))
+
+    def test_two_identical_installment_purchases_keep_two_series(self):
+        line = self._line("LOJA X 01/02", "50.00", 1, 2)
+        self._import([line, line])
+        self.assertEqual(self._parcelas(), [1, 1, 2, 2])
+        self._import([line, line])
+        self.assertEqual(Gasto.objects.count(), 4)
+
+    def test_projected_gasto_from_before_is_not_duplicated(self):
+        categoria = Category.objects.create(description="Casa")
+        Gasto.objects.create(
+            cartao=self.cartao,
+            categoria=categoria,
+            data_compra=timezone.make_aware(datetime(2026, 11, 20)),
+            descricao="LOJA X",
+            valor_total=Decimal("1000.00"),
+            parcela_atual=3,
+            total_parcelas=10,
+        )
+        result = self._import([self._line("LOJA X 03/10", "100.00", 3, 10)])
+        self.assertEqual(result.imported_count, 0)
+        self.assertEqual(Gasto.objects.count(), 1)
 
     def test_new_identical_purchase_is_still_imported(self):
         self._import([self._line("Café", "8.00")])

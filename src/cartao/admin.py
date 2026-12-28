@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.contrib import admin
 
-from .models import Cartao, Gasto
+from .models import Cartao, FaturaPdf, Gasto
 
 
 @admin.register(Cartao)
@@ -36,3 +36,11 @@ class GastoAdmin(admin.ModelAdmin):
         "cost_center__description",
         "observacao",
     )
+
+
+@admin.register(FaturaPdf)
+class FaturaPdfAdmin(admin.ModelAdmin):
+    list_display = ("nome_original", "cartao", "tamanho", "created_at")
+    list_filter = ("cartao",)
+    search_fields = ("nome_original", "sha256")
+    readonly_fields = ("sha256", "tamanho", "created_at")

@@ -3,7 +3,7 @@ title: XML anexado é servido como download e a NF-e é vista em PDF gerado na h
 author: Rogeriolima
 date: 2026-12-28
 branch: master
-cost: { minutes: 22, tokens: 222665 }
+cost: { minutes: 34, tokens: 284584 }
 id: l-a171743f
 scope: repo
 status: active
@@ -33,12 +33,18 @@ In the code: `gasto_signature`, `description_key`, `clean_description` e `Invoic
 - Adotada a BrazilFiscalReport (pedido do usuário): DANFE para NF-e, DANFCe para NFC-e (cupom de bobina) e DANFSE para a NFS-e nacional. O gerador próprio em reportlab saiu. A nfelib não entrou.
 - O reconhecimento no envio continua nosso e mínimo: só tipo, chave (44 dígitos na NF-e/NFC-e, 50 na NFS-e), número e emitente, para título e botão de PDF.
 In the code: `src/ativos/services/fiscal.py` (`identify`, `render_pdf`), campos `fiscal_type`/`fiscal_key` em AssetDocument (migração 0003 renomeia `nfe_key`), view `document_pdf`.
+- Revisto a pedido do usuário: a importação não grava mais um gasto com o total da compra parcelada. Cada parcela, da que aparece na fatura até a última, vira um gasto próprio (`parcela_avulsa=True`, `valor_total` = valor da parcela, `parcela_atual` = número dela), igual ao que os lançamentos já fazem. Gastos criados à mão continuam projetando as parcelas seguintes.
+- A idempotência passou a ser por parcela: a assinatura inclui o número da parcela, e gastos projetados de antes também contam como parcelas existentes, para não duplicar.
+- O PDF importado fica guardado e ligado ao cartão (`FaturaPdf`), e cada gasto criado aponta para ele. O mesmo arquivo (SHA-256) no mesmo cartão reaproveita o registro. Excluir o PDF mantém os gastos.
+- O PDF só sai por view com login: nome aleatório em `media/faturas/<cartão>/` e o nginx responde 404 para `/media/faturas/`, porque `/media/` é público.
+In the code: `_save_transactions`, `store_invoice_pdf` em `src/cartao/services.py`; `FaturaPdf` e `Gasto.parcela_avulsa`/`fatura_pdf` em `src/cartao/models.py` (migração 0003); views `fatura_pdf_view`/`fatura_pdf_delete`.
 
 ## Tried and ruled out
 - Location regex aninhada dentro de `location /media/` com `alias`: ruled out because a herança de `alias` em location aninhada é frágil; o `map` com valor vazio (add_header não envia cabeçalho vazio) é mais seguro.
 - Deduplicar por (data, valor_total, descrição exata) como antes: ruled out because descartava a segunda de duas compras iguais e não reconhecia a mesma compra parcelada na fatura seguinte.
 - danfse-brasil: ruled out because só gera DANFSe da NFS-e Nacional (nota de serviço, namespace sped.fazenda.gov.br/nfse) e não lê NF-e de produto, que é a nota de compra de um bem. Também exige WeasyPrint com pango no sistema e fontes Arial/MS Sans Serif, não está no PyPI e a licença pede atribuição visível.
 - nfelib (akretion, MIT): ruled out as dependência para o PDF because o to_pdf dela só reserializa o XML e chama `Danfe(xml=...)` da BrazilFiscalReport; os bindings (nfelib + lxml + xsdata, ~27 MB) só valem para validar, assinar ou transmitir notas, o que o app não faz.
+- Um gasto com o total e parcelas projetadas (versão anterior desta sessão): ruled out because o usuário quer ver cada mês como um lançamento.
 
 ## Watch out
 - O XML é recusado se tiver DOCTYPE ou ENTITY (uma NF-e nunca usa), contra entidades maliciosas.
@@ -50,3 +56,5 @@ In the code: `src/ativos/services/fiscal.py` (`identify`, `render_pdf`), campos 
 In the code: XML de exemplo em `src/ativos/tests/test_nfe.py` (NFE_XML); gerador atual em `src/ativos/services/danfe.py`.
 - A biblioteca lê o XML com ElementTree sem barrar entidades: `render_pdf` passa o XML antes pelo `parse_xml`, que recusa DTD/ENTITY.
 - Ela não valida o XML: grupo obrigatório ausente vira ValueError/KeyError/AttributeError; a view responde 404 e registra no log.
+- Gastos importados antes como total projetado continuam assim; não há conversão automática.
+- Testes que passam pela importação gravam o PDF: use MEDIA_ROOT temporário.

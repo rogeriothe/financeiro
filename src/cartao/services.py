@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -11,6 +12,8 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import BinaryIO
 
 import fitz
+from django.core.files.base import ContentFile
+from django.db import IntegrityError
 from django.db import transaction as db_transaction
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -20,7 +23,7 @@ from core.ai import AIAttachment, AIError
 from core.models import Category
 from entries.models import CostCenter
 
-from .models import CENT, Cartao, Gasto
+from .models import CENT, Cartao, FaturaPdf, Gasto
 
 logger = logging.getLogger(__name__)
 
@@ -74,14 +77,20 @@ def _installment(total: Decimal, parcelas: int) -> Decimal:
 
 
 def gasto_signature(
-    *, data_compra: datetime, descricao: str, total_parcelas: int, valor_parcela
+    *,
+    data_compra: datetime,
+    descricao: str,
+    total_parcelas: int,
+    valor_parcela,
+    parcela: int,
 ) -> tuple:
-    """Identifica a mesma compra em faturas diferentes, qualquer que seja a parcela."""
+    """Identifica uma parcela da compra em qualquer fatura em que ela apareça."""
     return (
         timezone.localtime(data_compra).date(),
         description_key(descricao),
         total_parcelas,
         Decimal(valor_parcela).quantize(CENT),
+        parcela,
     )
 
 
@@ -201,6 +210,29 @@ Regras:
         )
 
 
+def store_invoice_pdf(*, cartao: Cartao, content: bytes, filename: str) -> FaturaPdf:
+    """Guarda o PDF junto do cartão; o mesmo arquivo reaproveita o registro."""
+    digest = hashlib.sha256(content).hexdigest()
+    existing = FaturaPdf.objects.filter(cartao=cartao, sha256=digest).first()
+    if existing:
+        return existing
+    fatura_pdf = FaturaPdf(
+        cartao=cartao,
+        nome_original=filename[:255],
+        sha256=digest,
+        tamanho=len(content),
+    )
+    fatura_pdf.arquivo.save("fatura.pdf", ContentFile(content), save=False)
+    try:
+        with db_transaction.atomic():
+            fatura_pdf.save()
+    except IntegrityError:
+        # Outro envio do mesmo arquivo gravou primeiro.
+        fatura_pdf.arquivo.delete(save=False)
+        return FaturaPdf.objects.get(cartao=cartao, sha256=digest)
+    return fatura_pdf
+
+
 def build_extractor() -> InvoiceExtractor:
     """Mantido por compatibilidade: monta o extrator com o provedor configurado."""
     return InvoiceExtractor()
@@ -210,7 +242,14 @@ class InvoiceImportService:
     def __init__(self, extractor: InvoiceExtractor | None = None):
         self.extractor = extractor or build_extractor()
 
-    def import_pdf(self, *, cartao: Cartao, uploaded_file: BinaryIO, filename: str) -> InvoiceImportResult:
+    def import_pdf(
+        self,
+        *,
+        cartao: Cartao,
+        uploaded_file: BinaryIO,
+        filename: str,
+        fatura_pdf: FaturaPdf | None = None,
+    ) -> InvoiceImportResult:
         pdf_bytes = self._prepare_pdf(uploaded_file)
         transactions = self.extractor.extract_transactions(
             pdf_bytes=pdf_bytes,
@@ -230,7 +269,10 @@ class InvoiceImportService:
         )
         with db_transaction.atomic():
             return self._save_transactions(
-                cartao=cartao, transactions=transactions, filename=filename
+                cartao=cartao,
+                transactions=transactions,
+                filename=filename,
+                fatura_pdf=fatura_pdf,
             )
 
     def _save_transactions(
@@ -239,36 +281,40 @@ class InvoiceImportService:
         cartao: Cartao,
         transactions: list[ExtractedTransaction],
         filename: str,
+        fatura_pdf: FaturaPdf | None = None,
     ) -> InvoiceImportResult:
-        """Grava só o que ainda não existe, para reimportar sem duplicar.
+        """Lança cada parcela como um gasto, da que está na fatura até a última.
 
-        A mesma compra é reconhecida em qualquer fatura (a parcela 4/10 do mês
-        seguinte casa com o gasto criado pela 3/10), e compras idênticas
-        repetidas contam uma a uma.
+        Só cria a parcela que ainda não existe, para reimportar sem duplicar: a
+        4/10 da fatura seguinte acha as parcelas criadas pela 3/10, e uma
+        fatura mais antiga importada depois cria só a parcela que faltava.
+        Compras idênticas repetidas contam uma a uma.
         """
         existing = self._existing_by_signature(cartao, transactions)
         fallback_category = self._ensure_category(DEFAULT_FALLBACK_LABEL)
         fallback_cost_center = self._ensure_cost_center(DEFAULT_FALLBACK_LABEL)
-        imported_count = 0
         ignored_count = 0
         created_ids: list[int] = []
         for transaction in transactions:
             if not transaction.descricao or transaction.valor_total <= 0:
                 ignored_count += 1
                 continue
-            signature = gasto_signature(
-                data_compra=transaction.data_compra,
-                descricao=transaction.descricao,
-                total_parcelas=transaction.total_parcelas,
-                valor_parcela=transaction.valor_parcela,
-            )
-            matches = existing[signature]
-            if matches:
-                gasto = matches.pop(0)
-                # Fatura mais antiga importada depois: projeta desde esta parcela.
-                if transaction.parcela_atual < gasto.parcela_atual:
-                    gasto.parcela_atual = transaction.parcela_atual
-                    gasto.save(update_fields=["parcela_atual", "updated_at"])
+            missing = []
+            for parcela in range(
+                transaction.parcela_atual, transaction.total_parcelas + 1
+            ):
+                signature = gasto_signature(
+                    data_compra=transaction.data_compra,
+                    descricao=transaction.descricao,
+                    total_parcelas=transaction.total_parcelas,
+                    valor_parcela=transaction.valor_parcela,
+                    parcela=parcela,
+                )
+                if existing[signature]:
+                    existing[signature].pop(0)
+                else:
+                    missing.append(parcela)
+            if not missing:
                 ignored_count += 1
                 continue
             category = self._resolve_by_description(
@@ -280,21 +326,23 @@ class InvoiceImportService:
                 description=transaction.centro_custo,
             ) or fallback_cost_center
             observacao = transaction.observacao or f"Importado da fatura PDF: {filename}"
-            gasto = Gasto.objects.create(
-                cartao=cartao,
-                categoria=category,
-                cost_center=cost_center,
-                data_compra=transaction.data_compra,
-                descricao=transaction.descricao,
-                valor_total=transaction.valor_total,
-                parcela_atual=transaction.parcela_atual,
-                total_parcelas=transaction.total_parcelas,
-                observacao=observacao,
-            )
-            created_ids.append(gasto.pk)
-            imported_count += 1
+            for parcela in missing:
+                gasto = Gasto.objects.create(
+                    cartao=cartao,
+                    categoria=category,
+                    cost_center=cost_center,
+                    data_compra=transaction.data_compra,
+                    descricao=transaction.descricao,
+                    valor_total=transaction.valor_parcela,
+                    parcela_atual=parcela,
+                    total_parcelas=transaction.total_parcelas,
+                    parcela_avulsa=True,
+                    fatura_pdf=fatura_pdf,
+                    observacao=observacao,
+                )
+                created_ids.append(gasto.pk)
         return InvoiceImportResult(
-            imported_count=imported_count,
+            imported_count=len(created_ids),
             ignored_count=ignored_count,
             created_ids=created_ids,
         )
@@ -302,21 +350,25 @@ class InvoiceImportService:
     def _existing_by_signature(
         self, cartao: Cartao, transactions: list[ExtractedTransaction]
     ) -> dict[tuple, list[Gasto]]:
+        """Parcelas já lançadas, também as projetadas por gastos de antes."""
         dates = {timezone.localtime(t.data_compra).date() for t in transactions}
         existing: dict[tuple, list[Gasto]] = defaultdict(list)
         gastos = (
             Gasto.objects.select_for_update()
+            .select_related("cartao")
             .filter(cartao=cartao, data_compra__date__in=dates)
             .order_by("pk")
         )
         for gasto in gastos:
-            signature = gasto_signature(
-                data_compra=gasto.data_compra,
-                descricao=gasto.descricao,
-                total_parcelas=gasto.total_parcelas,
-                valor_parcela=gasto.valor_parcela,
-            )
-            existing[signature].append(gasto)
+            for item in gasto.parcelas_projetadas():
+                signature = gasto_signature(
+                    data_compra=gasto.data_compra,
+                    descricao=gasto.descricao,
+                    total_parcelas=gasto.total_parcelas,
+                    valor_parcela=gasto.valor_parcela,
+                    parcela=item["parcela"],
+                )
+                existing[signature].append(gasto)
         return existing
 
     def _prepare_pdf(self, uploaded_file: BinaryIO) -> bytes:
