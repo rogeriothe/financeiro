@@ -4,15 +4,19 @@
 {% block title %}Dashboard · Maneki-Neko{% endblock %}
 
 {% block content %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <div class="mb-5">
   <!-- Cabeçalho e filtro -->
   <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
     <div>
       <h1 class="h4 fw-bold mb-0 agenda-month-title">Dashboard financeiro</h1>
-      <div class="small text-muted">Contas em aberto e fluxo realizado nos últimos 12 meses</div>
+      <div class="small text-muted">
+        {% if tab == "insights" %}Indicadores de saúde financeira e pontos de atenção{% else %}Contas em aberto e fluxo realizado nos últimos 12 meses{% endif %}
+      </div>
     </div>
 
     <form method="get" action="{% url 'dashboard' %}" class="d-flex flex-wrap align-items-center gap-2">
+      {% if tab != "geral" %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
       <label class="small text-muted mb-0" for="id_cost_center">Centro de custo:</label>
       <select
         id="id_cost_center"
@@ -29,11 +33,31 @@
         {% endfor %}
       </select>
       {% if selected_cost_center %}
-        <a href="{% url 'dashboard' %}" class="btn btn-link btn-sm text-decoration-none text-muted px-1">Limpar</a>
+        <a href="{% url 'dashboard' %}{% if tab != "geral" %}?tab={{ tab }}{% endif %}" class="btn btn-link btn-sm text-decoration-none text-muted px-1">Limpar</a>
       {% endif %}
     </form>
   </div>
 
+  <ul class="nav nav-tabs mb-4" id="dashboard-tabs">
+    <li class="nav-item">
+      <a
+        class="nav-link{% if tab == "geral" %} active{% endif %}"
+        {% if tab == "geral" %}aria-current="page"{% endif %}
+        href="{% url 'dashboard' %}{% if selected_cost_center %}?cost_center={{ selected_cost_center|urlencode }}{% endif %}"
+      ><i class="bi bi-speedometer2 me-1"></i>Visão geral</a>
+    </li>
+    <li class="nav-item">
+      <a
+        class="nav-link{% if tab == "insights" %} active{% endif %}"
+        {% if tab == "insights" %}aria-current="page"{% endif %}
+        href="{% url 'dashboard' %}?tab=insights{% if selected_cost_center %}&amp;cost_center={{ selected_cost_center|urlencode }}{% endif %}"
+      ><i class="bi bi-lightbulb me-1"></i>Insights</a>
+    </li>
+  </ul>
+
+  {% if tab == "insights" %}
+    {% include "dashboard/insights.html" %}
+  {% else %}
   <!-- Em aberto: todos os vencimentos, independe dos 12 meses -->
   <div class="row g-3 mb-3">
     <div class="col-12 col-md-6">
@@ -159,9 +183,10 @@
       </table>
     </div>
   </div>
+  {% endif %}
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+{% if tab == "geral" %}
 <script>
   (function () {
     const canvas = document.getElementById("cashflow-chart");
@@ -243,4 +268,5 @@
     });
   })();
 </script>
+{% endif %}
 {% endblock %}

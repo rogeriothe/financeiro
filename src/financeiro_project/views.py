@@ -13,6 +13,10 @@ from django.utils import timezone
 
 from entries.models import CostCenter, Entry
 
+from .insights import insights_context
+
+DASHBOARD_TABS = ("geral", "insights")
+
 
 def _shift_month(year: int, month: int, offset: int) -> tuple[int, int]:
     zero_index = (year * 12) + (month - 1) + offset
@@ -65,6 +69,22 @@ def _dashboard_context(request: HttpRequest) -> dict[str, object]:
         except (TypeError, ValueError):
             selected_cost_center = ""
 
+    tab = request.GET.get("tab", "").strip()
+    if tab not in DASHBOARD_TABS:
+        tab = DASHBOARD_TABS[0]
+    context: dict[str, object] = {
+        "tab": tab,
+        "cost_centers": list(CostCenter.objects.order_by("description")),
+        "selected_cost_center": selected_cost_center,
+    }
+    if tab == "insights":
+        context.update(
+            insights_context(
+                int(selected_cost_center) if selected_cost_center else None, today
+            )
+        )
+        return context
+
     for entry in entries:
         if entry.payment_date is None:
             continue
@@ -89,8 +109,7 @@ def _dashboard_context(request: HttpRequest) -> dict[str, object]:
         bucket["saldo"] = bucket["recebido"] - bucket["pago"]
 
     return {
-        "cost_centers": list(CostCenter.objects.order_by("description")),
-        "selected_cost_center": selected_cost_center,
+        **context,
         "chart_labels": chart_labels,
         "received_data": received_data,
         "paid_data": paid_data,

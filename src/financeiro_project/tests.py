@@ -119,6 +119,132 @@ class DashboardViewTests(TestCase):
         )
 
 
+class DashboardInsightsTests(TestCase):
+    def setUp(self) -> None:
+        self.user = get_user_model().objects.create_user(
+            username="insights",
+            password="senha-forte-123",
+        )
+        self.client.force_login(self.user)
+        self.today = date(2026, 12, 16)
+        self.mercado = Category.objects.create(description="Mercado")
+        self.lazer = Category.objects.create(description="Lazer")
+        self.salario = Category.objects.create(description="Salário")
+        self.center = CostCenter.objects.create(description="Casa")
+        self.other_center = CostCenter.objects.create(description="Empresa")
+
+        def settled(value, category, paid_on, center=None):
+            Entry.objects.create(
+                description=f"{category.description} {paid_on:%m}",
+                category=category,
+                cost_center=center or self.center,
+                due_date=paid_on,
+                original_value=Decimal(value),
+                received_value=Decimal(value),
+                payment_date=paid_on,
+            )
+
+        # Histórico: 6 meses de mercado a 600 (média 600) e lazer a 60.
+        for month in range(6, 12):
+            settled("1000.00", self.salario, date(2026, month, 5))
+            settled("-600.00", self.mercado, date(2026, month, 10))
+            settled("-60.00", self.lazer, date(2026, month, 12))
+        # Mês atual: recebe 2000, gasta 700 em mercado e 300 em lazer.
+        settled("2000.00", self.salario, date(2026, 12, 5))
+        settled("-700.00", self.mercado, date(2026, 12, 6))
+        settled("-300.00", self.lazer, date(2026, 12, 7))
+        settled("-999.00", self.lazer, date(2026, 12, 8), self.other_center)
+        Entry.objects.create(
+            description="Conta atrasada",
+            category=self.mercado,
+            cost_center=self.center,
+            due_date=date(2026, 12, 1),
+            original_value=Decimal("-50.00"),
+        )
+
+    def _get(self, **params):
+        with patch(
+            "financeiro_project.views.timezone.localdate", return_value=self.today
+        ):
+            return self.client.get(
+                reverse("dashboard"),
+                {"tab": "insights", "cost_center": self.center.pk, **params},
+            )
+
+    def test_default_tab_keeps_overview(self) -> None:
+        response = self.client.get(reverse("dashboard"))
+
+        self.assertEqual(response.context["tab"], "geral")
+        self.assertContains(response, "Recebido x pago mês a mês")
+        self.assertContains(response, "?tab=insights")
+        self.assertNotIn("poupanca", response.context)
+
+    def test_unknown_tab_falls_back_to_overview(self) -> None:
+        response = self.client.get(reverse("dashboard"), {"tab": "xpto"})
+
+        self.assertEqual(response.context["tab"], "geral")
+
+    def test_savings_rate(self) -> None:
+        response = self._get()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Taxa de poupança")
+        poupanca = response.context["poupanca"]
+        self.assertEqual(poupanca["atual"]["sobra"], Decimal("1000.00"))
+        self.assertEqual(poupanca["atual"]["taxa"], Decimal("50.0"))
+        self.assertEqual(poupanca["media_3m"], Decimal("34.0"))
+
+    def test_categories_against_average(self) -> None:
+        response = self._get()
+
+        categorias = {c["categoria"]: c for c in response.context["categorias"]}
+        self.assertEqual(categorias["Lazer"]["atual"], Decimal("300.00"))
+        self.assertEqual(categorias["Lazer"]["media"], Decimal("60.00"))
+        self.assertTrue(categorias["Lazer"]["alerta"])
+        self.assertFalse(categorias["Mercado"]["alerta"])
+        self.assertEqual(
+            [c["categoria"] for c in response.context["categorias_alerta"]],
+            ["Lazer"],
+        )
+
+    def test_attention_lists_overdue_payables(self) -> None:
+        response = self._get()
+
+        titulos = {item["titulo"]: item for item in response.context["atencao"]}
+        vencidas = titulos["Contas a pagar vencidas"]
+        self.assertEqual(vencidas["qtd"], 1)
+        self.assertEqual(vencidas["valor"], Decimal("50.00"))
+
+    def test_card_committed_installments(self) -> None:
+        from django.utils import timezone
+
+        from cartao.models import Cartao, Gasto
+
+        cartao = Cartao.objects.create(
+            nome_apelido="Visa",
+            dia_fechamento=25,
+            dia_vencimento=5,
+            limite_total=Decimal("1000.00"),
+        )
+        Gasto.objects.create(
+            cartao=cartao,
+            categoria=self.mercado,
+            cost_center=self.center,
+            data_compra=timezone.make_aware(timezone.datetime(2026, 12, 10, 12)),
+            descricao="TV",
+            valor_total=Decimal("900.00"),
+            total_parcelas=3,
+            conciliado=True,
+        )
+
+        response = self._get()
+
+        cartao_ctx = response.context["cartao"]
+        self.assertEqual(cartao_ctx["valores"][:4], [300.0, 300.0, 300.0, 0.0])
+        self.assertEqual(cartao_ctx["cartoes"][0]["comprometido"], Decimal("900.00"))
+        self.assertTrue(cartao_ctx["cartoes"][0]["alerta"])
+
+
 class EntryFormTests(TestCase):
     def setUp(self) -> None:
         self.category = Category.objects.create(description="Serviços")

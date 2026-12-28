@@ -1,0 +1,261 @@
+{% load fmt %}
+<div id="dashboard-insights">
+  <!-- Saúde financeira -->
+  <div class="row g-3 mb-4">
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card" id="insight-poupanca">
+        <div class="inv-kpi-label">
+          <i class="bi bi-piggy-bank text-primary me-1"></i>Taxa de poupança · {{ mes_atual }}
+        </div>
+        {% with atual=poupanca.atual %}
+          {% if atual.taxa is None %}
+            <div class="inv-kpi-value text-muted">—</div>
+            <div class="inv-kpi-sub">Nenhum recebimento liquidado neste mês</div>
+          {% else %}
+            <div class="inv-kpi-value tabular-nums {% if atual.taxa >= poupanca.meta %}text-success{% elif atual.taxa >= 0 %}text-warning{% else %}text-danger{% endif %}">
+              {{ atual.taxa|floatformat:1 }}%
+            </div>
+            <div class="inv-kpi-sub tabular-nums">
+              Sobrou R$ {{ atual.sobra|brl }} de R$ {{ atual.recebido|brl }} · meta {{ poupanca.meta|floatformat:0 }}%
+            </div>
+          {% endif %}
+        {% endwith %}
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-graph-up text-secondary me-1"></i>Poupança média · 3 meses anteriores
+        </div>
+        {% if poupanca.media_3m is None %}
+          <div class="inv-kpi-value text-muted">—</div>
+          <div class="inv-kpi-sub">Sem recebimentos no período</div>
+        {% else %}
+          <div class="inv-kpi-value tabular-nums {% if poupanca.media_3m >= poupanca.meta %}text-success{% elif poupanca.media_3m >= 0 %}text-warning{% else %}text-danger{% endif %}">
+            {{ poupanca.media_3m|floatformat:1 }}%
+          </div>
+          <div class="inv-kpi-sub">
+            {% if poupanca.media_3m >= poupanca.meta %}Dentro da meta: continue assim{% elif poupanca.media_3m >= 0 %}Abaixo da meta de {{ poupanca.meta|floatformat:0 }}% da renda{% else %}Gastando mais do que recebe{% endif %}
+          </div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="col-12 col-md-4">
+      <div class="inv-kpi-card">
+        <div class="inv-kpi-label">
+          <i class="bi bi-exclamation-triangle text-warning me-1"></i>Categorias acima da média
+        </div>
+        <div class="inv-kpi-value tabular-nums {% if categorias_alerta %}text-warning{% else %}text-success{% endif %}">
+          {{ categorias_alerta|length }}
+        </div>
+        <div class="inv-kpi-sub">
+          {% if categorias_alerta %}
+            {% for c in categorias_alerta|slice:":3" %}{{ c.categoria }} (+{{ c.variacao|floatformat:0 }}%){% if not forloop.last %}, {% endif %}{% endfor %}
+          {% else %}
+            Gastos do mês dentro do padrão
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <!-- Atenção -->
+    <div class="col-12 col-lg-5">
+      <div class="inv-surface h-100 overflow-hidden" id="insight-atencao">
+        <div class="px-3 py-3 border-bottom">
+          <h2 class="h6 fw-bold mb-0">Atenção</h2>
+          <div class="small text-muted">O que pede uma ação agora</div>
+        </div>
+        {% if atencao %}
+          <ul class="list-group list-group-flush">
+            {% for item in atencao %}
+              <li class="list-group-item d-flex align-items-center justify-content-between gap-2">
+                <span>
+                  <i class="bi {{ item.icone }} text-{{ item.nivel }} me-2"></i>{{ item.titulo }}
+                  <span class="badge text-bg-{{ item.nivel }} ms-1">{{ item.qtd }}</span>
+                </span>
+                <span class="d-flex align-items-center gap-3">
+                  {% if item.valor is not None %}
+                    <span class="tabular-nums small fw-semibold">R$ {{ item.valor|brl }}</span>
+                  {% endif %}
+                  <a class="small" href="{% url item.link %}{% if item.query %}?{{ item.query }}{% endif %}">Ver</a>
+                </span>
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <div class="p-3 text-success small">
+            <i class="bi bi-check-circle me-1"></i>Nada pendente. Tudo em dia!
+          </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Poupança mês a mês -->
+    <div class="col-12 col-lg-7">
+      <div class="inv-surface h-100 p-3 p-md-4">
+        <h2 class="h6 fw-bold mb-0">Quanto sobrou por mês</h2>
+        <div class="small text-muted mb-3">Recebido menos pago, pela data de pagamento</div>
+        <div class="chart-wrapper">
+          <canvas id="savings-chart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Categorias -->
+  <div class="inv-surface overflow-hidden mb-4" id="insight-categorias">
+    <div class="px-3 py-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">
+      <div>
+        <h2 class="h6 fw-bold mb-0">Para onde foi o dinheiro em {{ mes_atual }}</h2>
+        <div class="small text-muted">Pagamentos liquidados por categoria, contra a média mensal dos 6 meses anteriores</div>
+      </div>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 entries-table-balanced">
+        <thead>
+          <tr>
+            <th>Categoria</th>
+            <th class="text-end">Neste mês</th>
+            <th class="text-end">% do mês</th>
+            <th class="text-end">Média 6 meses</th>
+            <th class="text-end">Variação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in categorias %}
+            <tr>
+              <td class="fw-medium">
+                {% if c.alerta %}<i class="bi bi-arrow-up-circle-fill text-warning me-1" title="Acima da média"></i>{% endif %}{{ c.categoria }}
+              </td>
+              <td class="text-end tabular-nums">R$ {{ c.atual|brl }}</td>
+              <td class="text-end tabular-nums text-muted">{{ c.participacao|floatformat:0 }}%</td>
+              <td class="text-end tabular-nums text-muted">R$ {{ c.media|brl }}</td>
+              <td class="text-end tabular-nums fw-semibold {% if c.variacao is None %}text-muted{% elif c.variacao > 0 %}text-danger{% elif c.variacao < 0 %}text-success{% else %}text-muted{% endif %}">
+                {% if c.variacao is None %}novo{% else %}{% if c.variacao > 0 %}+{% endif %}{{ c.variacao|floatformat:0 }}%{% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5" class="text-center text-muted py-4">Nenhum pagamento liquidado no período.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="row g-3 mb-4">
+    <!-- Maiores pagamentos -->
+    <div class="col-12 col-lg-5">
+      <div class="inv-surface h-100 overflow-hidden" id="insight-top-pagamentos">
+        <div class="px-3 py-3 border-bottom">
+          <h2 class="h6 fw-bold mb-0">5 maiores pagamentos do mês</h2>
+        </div>
+        <ul class="list-group list-group-flush">
+          {% for entry in top_pagamentos %}
+            <li class="list-group-item d-flex justify-content-between gap-2">
+              <span>
+                <span class="fw-medium">{{ entry.description }}</span>
+                <span class="d-block small text-muted">{{ entry.category.description }} · {{ entry.payment_date|date:"d/m" }}</span>
+              </span>
+              <span class="tabular-nums text-danger fw-semibold text-nowrap">R$ {{ entry.received_value_abs|brl }}</span>
+            </li>
+          {% empty %}
+            <li class="list-group-item text-muted small">Nenhum pagamento liquidado neste mês.</li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+
+    <!-- Cartão -->
+    <div class="col-12 col-lg-7">
+      <div class="inv-surface h-100 p-3 p-md-4" id="insight-cartao">
+        <h2 class="h6 fw-bold mb-0">Cartão: parcelas já comprometidas</h2>
+        <div class="small text-muted mb-3">Total das próximas faturas com o que já foi comprado</div>
+        <div class="chart-wrapper mb-3">
+          <canvas id="card-chart"></canvas>
+        </div>
+        {% for c in cartao.cartoes %}
+          <div class="mb-2">
+            <div class="d-flex justify-content-between small">
+              <span class="fw-medium">{{ c.nome }}</span>
+              <span class="tabular-nums {% if c.alerta %}text-danger fw-semibold{% else %}text-muted{% endif %}">
+                R$ {{ c.comprometido|brl }} de R$ {{ c.limite|brl }} ({{ c.uso|floatformat:0 }}%)
+              </span>
+            </div>
+            <div class="entry-progress">
+              <div class="entry-progress-bar {% if c.alerta %}entry-progress-bar-danger{% else %}entry-progress-bar-primary{% endif %}" style="width: {{ c.uso_barra|stringformat:'s' }}%"></div>
+            </div>
+          </div>
+        {% empty %}
+          <div class="small text-muted">Nenhum cartão cadastrado.</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    if (typeof Chart === "undefined") {
+      return;
+    }
+    const fmtBRL = (val) =>
+      "R$ " + Number(val || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const baseOptions = {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: (ctx) => fmtBRL(ctx.parsed.y) } },
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: "#64748b" } },
+        y: {
+          grid: { color: "#eef2f6" },
+          ticks: {
+            color: "#64748b",
+            callback: (value) => "R$ " + Number(value).toLocaleString("pt-BR"),
+          },
+        },
+      },
+    };
+
+    const savings = {{ poupanca.meses|tojson }};
+    const savingsCanvas = document.getElementById("savings-chart");
+    if (savingsCanvas) {
+      new Chart(savingsCanvas, {
+        type: "bar",
+        data: {
+          labels: savings.map((m) => m.label),
+          datasets: [{
+            data: savings.map((m) => Number(m.sobra)),
+            backgroundColor: savings.map((m) =>
+              Number(m.sobra) >= 0 ? "rgba(21, 128, 61, 0.85)" : "rgba(185, 28, 28, 0.82)"
+            ),
+            borderRadius: 6,
+            maxBarThickness: 28,
+          }],
+        },
+        options: baseOptions,
+      });
+    }
+
+    const cardCanvas = document.getElementById("card-chart");
+    if (cardCanvas) {
+      new Chart(cardCanvas, {
+        type: "bar",
+        data: {
+          labels: {{ cartao.labels|tojson }},
+          datasets: [{
+            data: {{ cartao.valores|tojson }},
+            backgroundColor: "rgba(37, 99, 235, 0.8)",
+            borderRadius: 6,
+            maxBarThickness: 28,
+          }],
+        },
+        options: { ...baseOptions, scales: { ...baseOptions.scales, y: { ...baseOptions.scales.y, beginAtZero: true } } },
+      });
+    }
+  })();
+</script>
