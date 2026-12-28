@@ -9,9 +9,17 @@
       <h1 class="h3 mb-1 fw-semibold">Ativos</h1>
       <p class="text-muted mb-0">Bens comprados, com garantia e documentos (nota fiscal, termo de garantia, manual).</p>
     </div>
-    <button type="button" class="btn btn-primary btn-sm px-3 fw-medium" onclick="openAssetModal()">
-      <i class="bi bi-plus-lg me-1"></i>Novo ativo
-    </button>
+    <div class="d-flex flex-wrap gap-2">
+      <form method="post" action="{% url 'ativos:asset_import_xml' %}" enctype="multipart/form-data" id="assetImportXmlForm">{% csrf_token %}
+        <input type="file" name="file" id="assetImportXmlFile" accept=".xml,text/xml,application/xml" class="d-none" onchange="if (this.files.length) this.form.submit()" />
+        <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-medium" onclick="document.getElementById('assetImportXmlFile').click()" title="Cadastra o ativo a partir do XML da NF-e, NFC-e ou NFS-e">
+          <i class="bi bi-filetype-xml me-1"></i>Importar XML
+        </button>
+      </form>
+      <button type="button" class="btn btn-primary btn-sm px-3 fw-medium" onclick="openAssetModal()">
+        <i class="bi bi-plus-lg me-1"></i>Novo ativo
+      </button>
+    </div>
   </div>
 
   <div class="row g-3 mb-4">

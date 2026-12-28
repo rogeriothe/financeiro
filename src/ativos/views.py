@@ -12,6 +12,7 @@ from django.db.models import Count, Q
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from core.web import build_querystring, pagination_links, safe_return_to
@@ -24,7 +25,7 @@ from .models import (
     DocumentKind,
     WarrantyStatus,
 )
-from .services.fiscal import InvalidXML, render_pdf
+from .services.fiscal import FiscalType, InvalidXML, read_purchase, render_pdf
 
 PAGE_SIZE = 20
 
@@ -174,6 +175,71 @@ def asset_create(request: HttpRequest) -> HttpResponse:
         asset = form.save()
         _save_documents(asset, documents)
     messages.success(request, f"Ativo '{asset.name}' cadastrado com sucesso.")
+    return redirect("ativos:detail", pk=asset.pk)
+
+
+@login_required
+@require_POST
+def asset_import_xml(request: HttpRequest) -> HttpResponse:
+    """Cadastra o ativo a partir do XML da nota e anexa a nota a ele."""
+    index_url = reverse("ativos:index")
+    document = AssetDocumentForm(
+        {"kind": DocumentKind.NOTA_FISCAL, "title": ""}, request.FILES
+    )
+    upload = request.FILES.get("file")
+    if upload is None:
+        messages.error(request, "Selecione o XML da nota fiscal.")
+        return redirect(index_url)
+    if not upload.name.lower().endswith(".xml"):
+        messages.error(request, f"'{upload.name}' não é um arquivo XML.")
+        return redirect(index_url)
+    if not document.is_valid():
+        _report_errors(request, document)
+        return redirect(index_url)
+    data = upload.read()
+    upload.seek(0)
+    purchase = read_purchase(data)
+    if purchase is None:
+        messages.error(
+            request, f"'{upload.name}' não é uma NF-e, NFC-e ou NFS-e reconhecida."
+        )
+        return redirect(index_url)
+
+    existing = AssetDocument.objects.filter(fiscal_key=purchase.document.key).first()
+    if existing:
+        messages.warning(
+            request,
+            f"Esta nota já está anexada ao ativo '{existing.asset.name}'.",
+        )
+        return redirect("ativos:detail", pk=existing.asset_id)
+
+    form = AssetForm(
+        {
+            "name": purchase.name,
+            "category": (
+                AssetCategory.OUTRO
+                if purchase.document.type == FiscalType.NFSE
+                else AssetCategory.ELETRODOMESTICO
+            ),
+            "store": purchase.store,
+            "purchase_date": purchase.purchase_date or timezone.localdate(),
+            "purchase_value": purchase.value if purchase.value is not None else "",
+            "warranty_months": purchase.warranty_months,
+            "extended_warranty_months": 0,
+            "notes": purchase.notes,
+        }
+    )
+    if not form.is_valid():
+        _report_errors(request, form)
+        return redirect(index_url)
+    with transaction.atomic():
+        asset = form.save()
+        _save_documents(asset, [document])
+    messages.success(
+        request,
+        f"Ativo '{asset.name}' cadastrado pela {purchase.document.label}. "
+        "Confira a categoria e os demais dados.",
+    )
     return redirect("ativos:detail", pk=asset.pk)
 
 

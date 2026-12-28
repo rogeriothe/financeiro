@@ -9,12 +9,15 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 from django.db import models
 
 NFE = "{http://www.portalfiscal.inf.br/nfe}"
 NFSE = "{http://www.sped.fazenda.gov.br/nfse}"
 DTD = re.compile(rb"<!DOCTYPE|<!ENTITY", re.IGNORECASE)
+WARRANTY = re.compile(r"garantia\D{0,30}?(\d{1,3})\s*(mes(?:es)?|anos?)", re.I)
 
 
 class InvalidXML(ValueError):
@@ -127,3 +130,90 @@ def render_pdf(data: bytes, fiscal_type: str) -> bytes:
     else:
         raise ValueError(f"Tipo de nota sem PDF: {fiscal_type!r}")
     return bytes(Report(xml=data).output())
+
+
+@dataclass(frozen=True)
+class Purchase:
+    """O que a nota diz da compra, para cadastrar o ativo."""
+
+    document: FiscalDocument
+    name: str
+    store: str
+    purchase_date: date | None
+    value: Decimal | None
+    warranty_months: int
+    notes: str
+
+
+def _decimal(value: str) -> Decimal | None:
+    try:
+        return Decimal(value).quantize(Decimal("0.01")) if value else None
+    except InvalidOperation:
+        return None
+
+
+def _date(value: str) -> date | None:
+    try:
+        return date.fromisoformat(value[:10]) if value else None
+    except ValueError:
+        return None
+
+
+def _warranty_months(text: str) -> int:
+    match = WARRANTY.search(text)
+    if not match:
+        return 0
+    amount = int(match.group(1))
+    return amount * 12 if match.group(2).lower().startswith("ano") else amount
+
+
+def read_purchase(data: bytes) -> Purchase | None:
+    """Lê da nota o bem comprado; None se o XML não for uma nota fiscal.
+
+    Com vários itens, o ativo é o de maior valor e os demais vão nas
+    observações. A garantia vem do texto da nota, quando ela a cita.
+    """
+    document = identify(data)
+    if document is None:
+        return None
+    root = parse_xml(data)
+    if document.type == FiscalType.NFSE:
+        info = _self_or_child(root, f"{NFSE}infNFSe")
+        dps = info.find(f".//{NFSE}infDPS")
+        name = _text(dps, "serv/cServ/xDescServ", NFSE)
+        value = _decimal(_text(dps, "valores/vServPrest/vServ", NFSE)) or _decimal(
+            _text(info, "valores/vLiq", NFSE)
+        )
+        emitted = _text(dps, "dhEmi", NFSE) or _text(info, "dhProc", NFSE)
+        items: list[tuple[str, Decimal | None]] = []
+        extra = ""
+    else:
+        info = _self_or_child(root, f"{NFE}infNFe")
+        items = [
+            (
+                _text(det, "prod/xProd", NFE),
+                _decimal(_text(det, "prod/vProd", NFE)),
+            )
+            for det in info.findall(f"{NFE}det")
+        ]
+        name, value = max(items, key=lambda item: item[1] or 0, default=("", None))
+        emitted = _text(info, "ide/dhEmi", NFE) or _text(info, "ide/dEmi", NFE)
+        extra = _text(info, "infAdic/infCpl", NFE)
+
+    notes = [f"Importado da {document.label} nº {document.number}, chave {document.key}."]
+    others = [item for item in items if item[0] != name]
+    if others:
+        notes.append("Outros itens da nota:")
+        notes.extend(
+            f"- {item_name}" + (f" (R$ {item_value})" if item_value else "")
+            for item_name, item_value in others
+        )
+    return Purchase(
+        document=document,
+        name=(name or document.title)[:150],
+        store=document.issuer[:150],
+        purchase_date=_date(emitted),
+        value=value,
+        warranty_months=_warranty_months(extra),
+        notes="\n".join(notes),
+    )

@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from ativos.models import Asset, AssetDocument
-from ativos.services.fiscal import InvalidXML, identify, render_pdf
+from ativos.services.fiscal import InvalidXML, identify, read_purchase, render_pdf
 
 KEY = "35261212345678000195550010000012341000012345"
 NFE_XML = f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -196,3 +196,73 @@ class FiscalDocumentViewTests(TestCase):
     def test_malformed_xml_is_rejected(self) -> None:
         self._upload(_xml(b"<nfe><aberto>", "quebrado.xml"))
         self.assertFalse(AssetDocument.objects.exists())
+
+
+TWO_ITEMS_XML = NFE_XML.replace(
+    b"</det>",
+    b"""</det>
+      <det nItem="2">
+        <prod>
+          <cProd>CAB</cProd><xProd>Cabo de energia</xProd>
+          <qCom>1.0000</qCom><vUnCom>49.90</vUnCom><vProd>49.90</vProd>
+        </prod>
+      </det>""",
+    1,
+)
+
+
+class ReadPurchaseTests(SimpleTestCase):
+    def test_reads_nfe_purchase(self) -> None:
+        purchase = read_purchase(NFE_XML)
+        self.assertEqual(purchase.name, "Geladeira Frost Free 480L")
+        self.assertEqual(purchase.store, "Loja X")
+        self.assertEqual(purchase.purchase_date.isoformat(), "2026-12-01")
+        self.assertEqual(str(purchase.value), "3999.90")
+        self.assertEqual(purchase.warranty_months, 12)
+        self.assertIn(KEY, purchase.notes)
+
+    def test_most_valuable_item_is_the_asset(self) -> None:
+        purchase = read_purchase(TWO_ITEMS_XML)
+        self.assertEqual(purchase.name, "Geladeira Frost Free 480L")
+        self.assertIn("- Cabo de energia (R$ 49.90)", purchase.notes)
+
+    def test_reads_nfse_service(self) -> None:
+        purchase = read_purchase(NFSE_XML)
+        self.assertEqual(purchase.name, "Instalação de ar-condicionado")
+        self.assertEqual(str(purchase.value), "350.00")
+        self.assertEqual(purchase.warranty_months, 0)
+
+    def test_other_xml_is_none(self) -> None:
+        self.assertIsNone(read_purchase(b"<catalogo/>"))
+
+
+@override_settings(MEDIA_ROOT=MEDIA)
+class ImportXmlViewTests(TestCase):
+    def setUp(self) -> None:
+        self.client.force_login(get_user_model().objects.create_user("u"))
+        self.url = reverse("ativos:asset_import_xml")
+
+    def test_creates_asset_with_invoice_attached(self) -> None:
+        response = self.client.post(self.url, {"file": _xml()})
+        asset = Asset.objects.get()
+        self.assertRedirects(response, reverse("ativos:detail", args=[asset.pk]))
+        self.assertEqual(asset.name, "Geladeira Frost Free 480L")
+        self.assertEqual(asset.store, "Loja X")
+        self.assertEqual(asset.warranty_months, 12)
+        document = asset.documents.get()
+        self.assertEqual((document.kind, document.fiscal_key), ("nota_fiscal", KEY))
+
+    def test_same_invoice_twice_does_not_duplicate(self) -> None:
+        self.client.post(self.url, {"file": _xml()})
+        response = self.client.post(self.url, {"file": _xml()})
+        asset = Asset.objects.get()
+        self.assertRedirects(response, reverse("ativos:detail", args=[asset.pk]))
+
+    def test_rejects_xml_that_is_not_an_invoice(self) -> None:
+        self.client.post(self.url, {"file": _xml(b"<catalogo/>")})
+        self.client.post(
+            self.url,
+            {"file": SimpleUploadedFile("nota.pdf", b"%PDF-1.4", "application/pdf")},
+        )
+        self.client.post(self.url, {})
+        self.assertFalse(Asset.objects.exists())
