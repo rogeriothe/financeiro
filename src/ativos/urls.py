@@ -19,8 +19,8 @@ urlpatterns = [
         name="document_delete",
     ),
     path(
-        "<int:pk>/documentos/<int:doc_pk>/danfe/",
-        views.document_danfe,
-        name="document_danfe",
+        "<int:pk>/documentos/<int:doc_pk>/pdf/",
+        views.document_pdf,
+        name="document_pdf",
     ),
 ]

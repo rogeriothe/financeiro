@@ -93,20 +93,20 @@
             <li class="list-group-item d-flex align-items-center gap-3 px-4">
               <i class="bi {% if doc.is_pdf %}bi-file-earmark-pdf text-danger{% elif doc.is_xml %}bi-filetype-xml text-success{% else %}bi-file-earmark-image text-primary{% endif %} fs-4"></i>
               <div class="flex-grow-1 min-w-0">
-                {% if doc.is_nfe %}
-                  <a href="{% url 'ativos:document_danfe' asset.pk doc.pk %}" target="_blank" rel="noopener" class="fw-medium text-decoration-none text-break">{{ doc.display_name }}</a>
+                {% if doc.is_fiscal %}
+                  <a href="{% url 'ativos:document_pdf' asset.pk doc.pk %}" target="_blank" rel="noopener" class="fw-medium text-decoration-none text-break">{{ doc.display_name }}</a>
                 {% elif doc.is_xml %}
                   <a href="{{ doc.file.url }}" download="{{ doc.original_filename }}" class="fw-medium text-decoration-none text-break">{{ doc.display_name }}</a>
                 {% else %}
                   <a href="{{ doc.file.url }}" target="_blank" rel="noopener" class="fw-medium text-decoration-none text-break">{{ doc.display_name }}</a>
                 {% endif %}
                 <div class="small text-muted">
-                  {% if doc.is_nfe %}<span class="badge text-bg-success-subtle text-success-emphasis me-1">NF-e</span>{% endif %}
+                  {% if doc.is_fiscal %}<span class="badge text-bg-success-subtle text-success-emphasis me-1">{{ doc.get_fiscal_type_display }}</span>{% endif %}
                   {{ doc.get_kind_display }} · enviado em {{ doc.created_at|date:"d/m/Y" }}
                 </div>
               </div>
-              {% if doc.is_nfe %}
-                <a href="{% url 'ativos:document_danfe' asset.pk doc.pk %}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm" title="Ver em PDF (DANFE)" aria-label="Ver {{ doc.display_name }} em PDF"><i class="bi bi-file-earmark-pdf"></i></a>
+              {% if doc.is_fiscal %}
+                <a href="{% url 'ativos:document_pdf' asset.pk doc.pk %}" target="_blank" rel="noopener" class="btn btn-outline-secondary btn-sm" title="Ver em PDF" aria-label="Ver {{ doc.display_name }} em PDF"><i class="bi bi-file-earmark-pdf"></i></a>
               {% endif %}
               <a href="{{ doc.file.url }}" download="{{ doc.original_filename }}" class="btn btn-outline-secondary btn-sm" title="Baixar" aria-label="Baixar {{ doc.display_name }}"><i class="bi bi-download"></i></a>
               <form method="post" action="{% url 'ativos:document_delete' asset.pk doc.pk %}">{% csrf_token %}
@@ -148,7 +148,7 @@
             <div class="mb-0">
               <label class="form-label" for="doc_files">Arquivos</label>
               <input type="file" name="files" id="doc_files" class="form-control" accept=".pdf,.xml,.png,.jpg,.jpeg,.webp" multiple required />
-              <div class="form-text">PDF, XML ou imagem, até 15 MB cada. O XML de uma NF-e pode ser visto em PDF.</div>
+              <div class="form-text">PDF, XML ou imagem, até 15 MB cada. O XML de NF-e, NFC-e ou NFS-e pode ser visto em PDF.</div>
             </div>
           </div>
           <div class="modal-footer bg-light">

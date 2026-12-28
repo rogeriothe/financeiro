@@ -8,6 +8,8 @@ from django.utils import timezone
 
 from entries.services.installments import add_months
 
+from .services.fiscal import FiscalType
+
 EXPIRING_DAYS = 30
 DOCUMENT_EXTENSIONS = ["pdf", "xml", "png", "jpg", "jpeg", "webp"]
 
@@ -136,8 +138,11 @@ class AssetDocument(models.Model):
         validators=[FileExtensionValidator(DOCUMENT_EXTENSIONS)],
     )
     original_filename = models.CharField("Arquivo original", max_length=255, blank=True)
-    # Preenchida quando o XML é de uma NF-e; habilita a visualização em PDF.
-    nfe_key = models.CharField("Chave da NF-e", max_length=44, blank=True)
+    # Preenchidos quando o XML é de uma nota fiscal; habilitam o PDF.
+    fiscal_type = models.CharField(
+        "Tipo de nota fiscal", max_length=10, choices=FiscalType.choices, blank=True
+    )
+    fiscal_key = models.CharField("Chave de acesso", max_length=50, blank=True)
     created_at = models.DateTimeField("Enviado em", auto_now_add=True)
 
     class Meta:
@@ -161,5 +166,6 @@ class AssetDocument(models.Model):
         return bool(self.file) and self.file.name.lower().endswith(".xml")
 
     @property
-    def is_nfe(self) -> bool:
-        return bool(self.nfe_key)
+    def is_fiscal(self) -> bool:
+        """XML de NF-e, NFC-e ou NFS-e, que pode ser visto em PDF."""
+        return bool(self.fiscal_type)

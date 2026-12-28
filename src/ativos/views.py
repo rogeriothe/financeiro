@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
 from typing import Any
 
@@ -23,10 +24,11 @@ from .models import (
     DocumentKind,
     WarrantyStatus,
 )
-from .services.danfe import build_danfe
-from .services.nfe import InvalidXML, read_nfe
+from .services.fiscal import InvalidXML, render_pdf
 
 PAGE_SIZE = 20
+
+logger = logging.getLogger(__name__)
 
 
 def _asset_data(asset: Asset) -> dict[str, Any]:
@@ -231,20 +233,20 @@ def document_delete(request: HttpRequest, pk: int, doc_pk: int) -> HttpResponse:
 
 @login_required
 @require_GET
-def document_danfe(request: HttpRequest, pk: int, doc_pk: int) -> HttpResponse:
-    """Mostra o XML da NF-e como DANFE em PDF."""
+def document_pdf(request: HttpRequest, pk: int, doc_pk: int) -> HttpResponse:
+    """Mostra o XML da nota fiscal como DANFE, DANFCe ou DANFSE."""
     document = get_object_or_404(AssetDocument, pk=doc_pk, asset_id=pk)
-    if not document.is_nfe:
-        raise Http404("Este documento não é uma NF-e.")
+    if not document.is_fiscal:
+        raise Http404("Este documento não é uma nota fiscal.")
     with document.file.open("rb") as handle:
         data = handle.read()
     try:
-        nfe = read_nfe(data)
-    except InvalidXML:
-        nfe = None
-    if nfe is None:
-        raise Http404("Não foi possível ler a NF-e deste documento.")
-    response = HttpResponse(build_danfe(nfe), content_type="application/pdf")
-    filename = f"danfe-{nfe.access_key}.pdf"
+        pdf = render_pdf(data, document.fiscal_type)
+    except (InvalidXML, ValueError, KeyError, AttributeError, TypeError) as exc:
+        # A biblioteca não valida o XML: campo obrigatório ausente vira exceção.
+        logger.warning("PDF da nota %s falhou: %s", document.pk, exc)
+        raise Http404("Não foi possível gerar o PDF desta nota.") from exc
+    response = HttpResponse(pdf, content_type="application/pdf")
+    filename = f"{document.fiscal_type}-{document.fiscal_key}.pdf"
     response["Content-Disposition"] = f'inline; filename="{filename}"'
     return response

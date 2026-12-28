@@ -4,7 +4,7 @@ from django import forms
 from django.core.files.uploadedfile import UploadedFile
 
 from .models import Asset, AssetDocument, DocumentKind
-from .services.nfe import InvalidXML, NFe, read_nfe
+from .services.fiscal import FiscalDocument, InvalidXML, identify
 
 # O nginx aceita até 20 MB por requisição.
 MAX_DOCUMENT_SIZE = 15 * 1024 * 1024
@@ -69,7 +69,7 @@ class AssetDocumentForm(forms.ModelForm):
             "file": {"required": "Selecione um arquivo para enviar."},
         }
 
-    nfe: NFe | None = None
+    fiscal: FiscalDocument | None = None
 
     def clean_file(self) -> UploadedFile:
         upload = self.cleaned_data["file"]
@@ -79,7 +79,7 @@ class AssetDocumentForm(forms.ModelForm):
             data = upload.read()
             upload.seek(0)
             try:
-                self.nfe = read_nfe(data)
+                self.fiscal = identify(data)
             except InvalidXML as exc:
                 raise forms.ValidationError(f"'{upload.name}': {exc}") from exc
         return upload
@@ -87,11 +87,10 @@ class AssetDocumentForm(forms.ModelForm):
     def save(self, commit: bool = True) -> AssetDocument:
         upload = self.cleaned_data["file"]
         self.instance.original_filename = upload.name[:255]
-        if self.nfe:
-            self.instance.nfe_key = self.nfe.access_key
+        if self.fiscal:
+            self.instance.fiscal_type = self.fiscal.type
+            self.instance.fiscal_key = self.fiscal.key
             self.instance.kind = DocumentKind.NOTA_FISCAL
             if not self.instance.title:
-                issuer = self.nfe.issuer.trade_name or self.nfe.issuer.name
-                title = f"{self.nfe.label} {self.nfe.number}"
-                self.instance.title = f"{title} · {issuer}"[:150] if issuer else title
+                self.instance.title = self.fiscal.title
         return super().save(commit)

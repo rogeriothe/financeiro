@@ -3,7 +3,7 @@ title: XML anexado é servido como download e a NF-e é vista em PDF gerado na h
 author: Rogeriolima
 date: 2026-12-28
 branch: master
-cost: { minutes: 17, tokens: 182331 }
+cost: { minutes: 22, tokens: 222665 }
 id: l-a171743f
 scope: repo
 status: active
@@ -30,6 +30,9 @@ In the code: `src/ativos/services/nfe.py` (read_nfe), `src/ativos/services/danfe
 - Se uma fatura mais antiga é importada depois, o gasto existente baixa parcela_atual para projetar desde ela.
 In the code: `gasto_signature`, `description_key`, `clean_description` e `InvoiceImportService._save_transactions` em `src/cartao/services.py`.
 - Nada adotado ainda: a troca do gerador próprio aguarda a decisão do usuário. A recomendação foi usar a BrazilFiscalReport direto.
+- Adotada a BrazilFiscalReport (pedido do usuário): DANFE para NF-e, DANFCe para NFC-e (cupom de bobina) e DANFSE para a NFS-e nacional. O gerador próprio em reportlab saiu. A nfelib não entrou.
+- O reconhecimento no envio continua nosso e mínimo: só tipo, chave (44 dígitos na NF-e/NFC-e, 50 na NFS-e), número e emitente, para título e botão de PDF.
+In the code: `src/ativos/services/fiscal.py` (`identify`, `render_pdf`), campos `fiscal_type`/`fiscal_key` em AssetDocument (migração 0003 renomeia `nfe_key`), view `document_pdf`.
 
 ## Tried and ruled out
 - Location regex aninhada dentro de `location /media/` com `alias`: ruled out because a herança de `alias` em location aninhada é frágil; o `map` com valor vazio (add_header não envia cabeçalho vazio) é mais seguro.
@@ -45,3 +48,5 @@ In the code: `gasto_signature`, `description_key`, `clean_description` e `Invoic
 - BrazilFiscalReport (LGPL-3, Python puro sobre fpdf2, sem dependência de sistema) gera DANFE, DANFCe (NFC-e) e DANFSE. Testada com o XML de exemplo: 1 página em ~0,1 s.
 - Sem `tpAmb=1` no XML ela imprime "SEM VALOR FISCAL" e o aviso de homologação; o XML de exemplo dos testes não tem `tpAmb`.
 In the code: XML de exemplo em `src/ativos/tests/test_nfe.py` (NFE_XML); gerador atual em `src/ativos/services/danfe.py`.
+- A biblioteca lê o XML com ElementTree sem barrar entidades: `render_pdf` passa o XML antes pelo `parse_xml`, que recusa DTD/ENTITY.
+- Ela não valida o XML: grupo obrigatório ausente vira ValueError/KeyError/AttributeError; a view responde 404 e registra no log.
