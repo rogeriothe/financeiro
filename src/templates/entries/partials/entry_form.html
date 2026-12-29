@@ -6,7 +6,7 @@
     <button type="submit" class="btn btn-primary flex-grow-1" id="entry-form-submit-btn">
       <i class="bi bi-check2 me-1"></i>{% if editing_entry %}Atualizar lançamento{% else %}Salvar lançamento{% endif %}
     </button>
-    {% if editing_entry %}
+    {% if editing_entry or cloning_entry %}
       <a class="btn btn-outline-secondary" href="{{ current_entries_url }}">Cancelar</a>
     {% else %}
       <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="offcanvas">Cancelar</button>

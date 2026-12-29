@@ -169,6 +169,23 @@ class EntryCreateForm(EntryForm):
         required=False,
     )
 
+    @classmethod
+    def from_entry(cls, entry: Entry) -> EntryCreateForm:
+        """Formulário em branco com os dados de outro lançamento, sem o pagamento."""
+        return cls(
+            initial={
+                "description": entry.description,
+                "category": entry.category_id,
+                "cost_center": entry.cost_center_id,
+                "forma_pagamento": entry.forma_pagamento,
+                "due_date": entry.due_date,
+                "tipo_lancamento": (
+                    cls.RECEIVE if entry.original_value >= 0 else cls.PAY
+                ),
+                "original_value": abs(entry.original_value),
+            }
+        )
+
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._installments: list[tuple[date, Decimal]] = []

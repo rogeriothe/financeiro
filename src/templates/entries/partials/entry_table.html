@@ -146,16 +146,14 @@
                 >
                   <i class="bi bi-pencil-square"></i>
                 </a>
-                <form method="post" action="{% url 'entries:clone' entry.id %}" class="d-inline">{% csrf_token %}
-                  <button
-                    class="btn btn-outline-primary btn-sm entry-action-btn"
-                    type="submit"
-                    title="Clonar"
-                    aria-label="Clonar"
-                  >
-                    <i class="bi bi-files"></i>
-                  </button>
-                </form>
+                <a
+                  class="btn btn-outline-primary btn-sm entry-action-btn"
+                  href="{% url 'entries:clone' entry.id %}{{ edit_query_suffix }}"
+                  title="Clonar"
+                  aria-label="Clonar"
+                >
+                  <i class="bi bi-files"></i>
+                </a>
                 <form method="post" action="{% url 'entries:delete' entry.id %}" class="d-inline">{% csrf_token %}
                   <input type="hidden" name="return_to" value="{{ current_entries_url }}" />
                   <button

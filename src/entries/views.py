@@ -245,6 +245,7 @@ def _entries_page_context(
     *,
     form: EntryForm | None = None,
     editing_entry: Entry | None = None,
+    cloning_entry: Entry | None = None,
 ) -> dict[str, Any]:
     if form is None:
         form = (
@@ -292,8 +293,9 @@ def _entries_page_context(
         "form_action": reverse("entries:edit", args=[editing_entry.pk])
         if editing_entry
         else reverse("entries:create"),
-        "form_visible": editing_entry is not None or form.is_bound,
+        "form_visible": bool(editing_entry or cloning_entry) or form.is_bound,
         "editing_entry": editing_entry,
+        "cloning_entry": cloning_entry,
         "show_repeat": True,
         "repeat_intervals": EntryCreateForm.base_fields["repeat_interval"].choices,
         "repeat_max": EntryCreateForm.MAX_REPEATS,
@@ -483,16 +485,18 @@ def entry_quick(request: HttpRequest) -> HttpResponse:
 
 
 @login_required
-@require_POST
+@require_GET
 def entry_clone(request: HttpRequest, pk: int) -> HttpResponse:
+    """Abre o formulário de novo lançamento preenchido com os dados de outro.
+
+    Nada é gravado até o usuário salvar. Pagamento e anexos pertencem ao original
+    e não são copiados.
+    """
     entry = get_object_or_404(Entry, pk=pk)
-    # Preserve all user-provided fields while letting auto fields regenerate.
-    excluded_fields = {Entry._meta.pk.attname, Entry._meta.pk.name, "created_at", "updated_at"}
-    clone_data = {
-        field.name: getattr(entry, field.name)
-        for field in Entry._meta.fields
-        if field.name not in excluded_fields
-    }
-    cloned_entry = Entry.objects.create(**clone_data)
-    messages.success(request, f"Lançamento '{entry.description}' clonado com sucesso.")
-    return redirect("entries:edit", cloned_entry.pk)
+    return render(
+        request,
+        "entries/entry_list.html",
+        _entries_page_context(
+            request, form=EntryCreateForm.from_entry(entry), cloning_entry=entry
+        ),
+    )
